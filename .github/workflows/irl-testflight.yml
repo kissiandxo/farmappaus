@@ -1,6 +1,17 @@
 name: IRL TestFlight
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Check Apple configuration, or build and deliver the approved IRL revision
+        required: true
+        type: choice
+        options: [prepare, release]
+        default: prepare
+      snapshot_digest:
+        description: SHA-256 of the short-lived, private source snapshot (release only)
+        required: false
+        type: string
 
 permissions: {}
 concurrency:
@@ -64,8 +75,8 @@ jobs:
           await identifier(bundle+'.widgets', 'Project IRL Widgets', ['APP_GROUPS']);
           if (!record) {
             appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Apple has no accessible app record for `au.kissiandxo.projectirl`. The app and widget bundle IDs are registered. Create the iOS app in App Store Connect and rerun.\n');
-            throw Error('New App required in App Store Connect for au.kissiandxo.projectirl.');
-          }
+            appendFileSync(process.env.GITHUB_OUTPUT,'number=1\n');
+          } else {
           const trains = await api('preReleaseVersions', null, {'filter[app]':record.id,'filter[platform]':'IOS','filter[version]':version});
           let number = 1;
           for (const train of trains) {
@@ -75,4 +86,127 @@ jobs:
           if (!Number.isInteger(number) || number < 1 || number > 9999) throw Error('Review the existing build numbering before upload.');
           appendFileSync(process.env.GITHUB_OUTPUT,'app='+record.id+'\nnumber='+number+'\n');
           console.log('App record verified. Release '+version+' ('+number+').');
+          }
           JS
+
+  build:
+    needs: prepare
+    if: inputs.operation == 'release'
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      IRL_COMMIT: a3bf9e04533e526cf805106ed39b736a9877490e
+      IRL_TREE: 005a69b33293668d813b70ab1132066107e7318a
+      IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
+    steps:
+      - name: Select the latest stable Xcode
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, plistlib, re
+          choices = []
+          for app in pathlib.Path('/Applications').glob('Xcode*.app'):
+              if not re.fullmatch(r'Xcode(?:_[\d.]+)?\.app', app.name): continue
+              with (app/'Contents/Info.plist').open('rb') as f: version = plistlib.load(f)['CFBundleShortVersionString']
+              if re.fullmatch(r'[0-9]+(?:\.[0-9]+)*', version):
+                  v = tuple(map(int,version.split('.')))
+                  if v >= (26,): choices.append((v,str(app/'Contents/Developer')))
+          if not choices: raise SystemExit('No stable Xcode 26 or newer found')
+          with open(os.environ['GITHUB_ENV'],'a') as out: print('DEVELOPER_DIR='+max(choices)[1],file=out)
+          PY
+      - name: Retrieve and verify the approved private IRL revision
+        env:
+          SNAPSHOT: ${{ secrets.IRL_SOURCE_SNAPSHOT }}
+          DIGEST: ${{ inputs.snapshot_digest }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib, io, os, pathlib, re, tarfile, urllib.request, urllib.parse
+          url = os.environ['SNAPSHOT']
+          u = urllib.parse.urlsplit(url)
+          sha = os.environ['IRL_COMMIT']
+          if u.scheme != 'https' or u.netloc != 'codeload.github.com' or u.path not in (
+            '/kissiandxo/gta-app/legacy.tar.gz/'+sha, '/kissiandxo/gta-app/tar.gz/'+sha):
+              raise SystemExit('Refresh the short-lived private source snapshot for this revision.')
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args): return None
+          try:
+              with urllib.request.build_opener(Direct).open(url,timeout=60) as response: raw = response.read(32*1024*1024+1)
+          except Exception: raise SystemExit('GitHub snapshot unavailable; refresh its short-lived grant and retry.')
+          if len(raw)>32*1024*1024 or hashlib.sha256(raw).hexdigest()!=os.environ['DIGEST']:
+              raise SystemExit('Unexpected source digest')
+          dest = pathlib.Path(os.environ['RUNNER_TEMP'])/'irl-source'
+          dest.mkdir(mode=0o700)
+          with tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as src:
+              total=0
+              for entry in src:
+                  parts=pathlib.PurePosixPath(entry.name).parts
+                  if not parts or entry.name.startswith('/') or '..' in parts or '.git' in parts: raise SystemExit('Invalid source path')
+                  if len(parts)==1 and entry.isdir(): continue
+                  path=dest.joinpath(*parts[1:])
+                  if entry.isdir(): path.mkdir(parents=True,exist_ok=True)
+                  elif entry.isfile():
+                      total+=entry.size
+                      if total>128*1024*1024: raise SystemExit('Snapshot too large')
+                      path.parent.mkdir(parents=True,exist_ok=True)
+                      with path.open('xb') as out: out.write(src.extractfile(entry).read())
+                      path.chmod(0o700 if entry.mode & 0o111 else 0o600)
+                  else: raise SystemExit('Unexpected source entry')
+          PY
+          cd "$RUNNER_TEMP/irl-source"
+          git init -q
+          git -c core.autocrlf=false add --force .
+          [[ "$(git write-tree)" == "$IRL_TREE" ]] || { echo 'Git tree differs from approved revision'; exit 1; }
+          echo "Verified IRL revision $IRL_COMMIT"
+      - name: Build IRL and its widget for iPhone
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/irl-source"
+          xcodebuild -version
+          if ! xcodebuild -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration Release \
+              -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/unsigned/ProjectIRL.xcarchive" \
+              CODE_SIGNING_ALLOWED=NO "CURRENT_PROJECT_VERSION=$IRL_BUILD_NUMBER" archive >"$RUNNER_TEMP/compile.log" 2>&1; then
+            grep -E ' error:|^error:|xcodebuild: error:' "$RUNNER_TEMP/compile.log" | cut -c1-500 | head -50 || true
+            exit 1
+          fi
+          app="$RUNNER_TEMP/unsigned/ProjectIRL.xcarchive/Products/Applications/ProjectIRL.app"
+          test -x "$app/ProjectIRL" && test -x "$app/PlugIns/IRLWidgets.appex/IRLWidgets"
+          echo "Native Release device archive verified for app and widget." >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign both targets and upload to the IRL TestFlight record
+        if: needs.prepare.outputs.app != ''
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          IRL_TEAM_ID: ${{ vars.IRL_TEAM_ID }}
+          ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+          IRL_EXPECTED_BUNDLE: au.kissiandxo.projectirl
+          IRL_VERSION: 0.1.0
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/irl-source"
+          python3 Scripts/asc-build.py key
+          export ASC_KEY_PATH="$RUNNER_TEMP/irl-asc.p8"
+          unset ASC_KEY_P8
+          chain="$RUNNER_TEMP/irl-signing.keychain-db"
+          trap 'security delete-keychain "$chain" >/dev/null 2>&1 || true; rm -f "$ASC_KEY_PATH"' EXIT
+          pw="$(openssl rand -hex 32)"
+          security create-keychain -p "$pw" "$chain"
+          security unlock-keychain -p "$pw" "$chain"
+          security set-keychain-settings -lut 7200 "$chain"
+          security list-keychains -d user -s "$chain" "$HOME/Library/Keychains/login.keychain-db"
+          security default-keychain -d user -s "$chain"
+          unset pw
+          if ! Scripts/upload-testflight.sh >"$RUNNER_TEMP/upload.log" 2>&1; then
+            grep -E ' error:|^error:|xcodebuild: error:' "$RUNNER_TEMP/upload.log" | cut -c1-500 | tail -20 || true
+            exit 1
+          fi
+          echo "Xcode completed App Store Connect upload." >> "$GITHUB_STEP_SUMMARY"
+      - name: Report pending Apple record
+        if: needs.prepare.outputs.app == ''
+        run: |
+          echo "::error::Device archive compiled. Upload requires the IRL New App record in App Store Connect."
+          exit 1
+      - name: Clean ephemeral release files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/irl-source" "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/compile.log" "$RUNNER_TEMP/upload.log" "$RUNNER_TEMP/irl-asc.p8"
