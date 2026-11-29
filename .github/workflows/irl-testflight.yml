@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, sign-check, release, manual-release]
+        options: [prepare, simulator, verify-fixes, sign-check, release, manual-release]
         default: prepare
       snapshot_digest:
         description: SHA-256 of the short-lived, private source snapshot (release only)
@@ -15,7 +15,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: ${{ inputs.operation == 'simulator' && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -100,15 +100,15 @@ jobs:
 
   build:
     needs: prepare
-    if: inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check'
+    if: inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check' || inputs.operation == 'verify-fixes'
     runs-on: macos-26
     timeout-minutes: 60
     concurrency:
-      group: testflight
+      group: ${{ inputs.operation == 'verify-fixes' && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: a0f7bea5aecc4ca3f0269f09145539a5cfcdab64
-      IRL_TREE: dbd39524d28f3784dcc81eaa142ce9cdd7c1a66c
+      IRL_COMMIT: 74cdf3b08de40bc2a0895f502915c49775fb008e
+      IRL_TREE: fd4e1906541222999e664a8bd003b3926e68dc34
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -255,7 +255,7 @@ jobs:
             echo "Xcode signed and locally exported the app and widget before creating a Store record." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Report pending Apple record
-        if: inputs.operation != 'sign-check' && needs.prepare.outputs.app == ''
+        if: (inputs.operation == 'release' || inputs.operation == 'manual-release') && needs.prepare.outputs.app == ''
         run: |
           echo "::error::Device archive compiled. Upload requires the IRL New App record in App Store Connect."
           exit 1
@@ -326,18 +326,20 @@ jobs:
 
   simulator:
     needs: prepare
-    if: inputs.operation == 'simulator'
+    if: inputs.operation == 'simulator' || inputs.operation == 'verify-fixes'
     runs-on: macos-26
     timeout-minutes: 38
     permissions: {}
     env:
-      IRL_COMMIT: a0f7bea5aecc4ca3f0269f09145539a5cfcdab64
-      IRL_TREE: dbd39524d28f3784dcc81eaa142ce9cdd7c1a66c
+      IRL_COMMIT: 74cdf3b08de40bc2a0895f502915c49775fb008e
+      IRL_TREE: fd4e1906541222999e664a8bd003b3926e68dc34
     steps:
       - *irl_xcode
       - *irl_verified_source
       - name: Run native simulator tests on the approved revision
         id: native
+        env:
+          IRL_TEST_MODE: ${{ inputs.operation }}
         continue-on-error: true
         shell: bash
         run: |
@@ -361,12 +363,22 @@ jobs:
           print(max(choices)[-1])
           PY
           )"
+          xcodebuild -version
+          xcrun simctl list devices | grep -F "$device" | cut -d "(" -f1
           xcrun simctl bootstatus "$device" -b > "$work/boot.log" 2>&1
           swift test > "$work/domain.log" 2>&1 && domain=0 || domain=$?
+          echo "iPhone simulator booted. Starting native suites."
+          selection=()
+          if [[ "$IRL_TEST_MODE" == 'verify-fixes' ]]; then
+            selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
+            for testname in testDashboardAccessibilityAudit testHealthScopesAreOptionalAndIndividuallySelectable testOptionalHealthAndFiveDestinations; do
+              selection+=("-only-testing:ProjectIRLUITests/CharacterJourneyTests/$testname")
+            done
+          fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration Debug \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
-            -resultBundlePath "$work/tests.xcresult" test > "$work/native.log" 2>&1 && native=0 || native=$?
+            -resultBundlePath "$work/tests.xcresult" ${selection[@]+"${selection[@]}"} test > "$work/native.log" 2>&1 && native=0 || native=$?
           if [[ "$native" != 0 ]]; then
             grep -E ':[0-9]+:[0-9]+: error:' "$work/native.log" | cut -c1-450 | head -20 || true
           fi
@@ -472,6 +484,201 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+      - name: Collect encrypted native test diagnostics
+        id: diagnostic_pack
+        if: ${{ !cancelled() && steps.native.outcome == 'failure' }}
+        shell: bash
+        env:
+          IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
+        run: |
+          set -eu
+          umask 077
+          test -n "$IRL_QA_PUBLIC_KEY" || { echo "Missing QA recipient."; exit 1; }
+          work="$RUNNER_TEMP/irl-qa"
+          test -d "$work" || { echo "No simulator QA workspace."; exit 1; }
+          python3 - "$work" <<'PY_DIAGNOSTIC'
+          import collections
+          import hashlib
+          import hmac
+          import json
+          import os
+          import pathlib
+          import re
+          import secrets
+          import struct
+          import subprocess
+          import sys
+          import urllib.parse
+          
+          work = pathlib.Path(sys.argv[1])
+          result = work / "tests.xcresult"
+          source = work.parent / "irl-source"
+          scope = {}
+          for folder in ("UITests", "NativeTests", "Tests"):
+              for filename in (source / folder).rglob("*Tests.swift"):
+                  scope[filename.name] = set(re.findall(r"\bfunc\s+(test[A-Za-z0-9_]+)\s*\(", filename.read_text()))
+          classes = {name[:-6]: methods for name, methods in scope.items()}
+          public_locations, public_terms = set(), set()
+          lines = []
+          # Write only data reconstructed from known XCTest identifiers, issue categories and UI terms.
+          terms = ("Contrast", "Dynamic Type", "Sufficient Element Description", "Element Description", "Text Clipped",
+                   "Element Detection", "Hit Region", "Accessibility Audit", "Character", "Training", "Missions", "Analytics",
+                   "Profile", "Apple Health", "Steps", "Heart rate variability", "Weekly coach", "Open weekly review",
+                   "Progression reviews", "Start workout", "Add exercise", "Bench press", "Add set", "Save set",
+                   "Finish workout", "Save workout", "Mission complete", "Connect Apple Health", "Import last 28 days",
+                   "Strength", "Stamina", "Recovery", "Focus", "Nutrition", "Discipline", "Character stats")
+          signals = ("XCTAssertTrue", "XCTAssertFalse", "XCTAssertEqual", "XCTAssertNotEqual", "XCTAssertNotNil",
+                     "XCTAssertGreaterThan", "XCTUnwrap", "Failed to tap", "Failed to find", "No matches found",
+                     "Multiple matching elements", "not hittable", "not enabled", "Offscreen", "Timed out",
+                     "failed to scroll", "Failed to activate", "Failed to launch", "crashed", "waitForExistence",
+                     "insufficient contrast", "contrast ratio", "contrast", "does not support", "Dynamic Type",
+                     "missing description", "sufficientElementDescription", "text clipped", "clipped text",
+                     "accessibilityAudit", "accessibility audit", "Audit failed", "did not match", "did not equal",
+                     "partially visible", "unexpectedly found nil", "not found", "not visible", "not accessible",
+                     "button", "switch", "static text", "navigation bar", "tab bar", "menu", "text field",
+                     "Tap", "Swipe", "Scroll", "Waiting for", "Checking existence", "Find the", "Find elements",
+                     "Activate", "Launch", "Synthesize event", "Assert", "Keyboard", "Snapshot", "Query",
+                     "expiration", "entitlement", "subscription", "StoreKit", "product", "purchase", "authorization",
+                     "simulator", "runtime", "compile", "linker", "module", "undefined symbols")
+          test_key = re.compile(r"(?P<s>[A-Za-z_]\w*Tests)(?:[/ .]+)(?P<t>test[A-Za-z0-9_]+)")
+          def test_id(message):
+              for m in test_key.finditer(urllib.parse.unquote(str(message))):
+                  s,t = m.group("s","t")
+                  if t in classes.get(s,()): return s+"/"+t+"()"
+          
+          def tokens(s):
+              text = urllib.parse.unquote(str(s))
+              lo = text.casefold(); condensed = re.sub(r"[^a-z0-9]","",lo)
+              labels = {t for t in terms if re.search(r"(?<!\w)"+re.escape(t.casefold())+r"(?!\w)",lo)}
+              for term in terms[:8]:
+                  if re.sub(r"[^a-z0-9]","",term.casefold()) in condensed: labels.add(term)
+              locations = set()
+              for m in re.finditer(r"\b([A-Za-z0-9_]+Tests\.swift)(?::(\d{1,6})|[?#][^\s]{0,400}?StartingLineNumber=(\d{1,6}))",text):
+                  if m[1] in scope: locations.add(m[1]+":"+(m[2] or m[3]))
+              words = [t for t in signals if re.search(r"(?<!\w)"+re.escape(t.casefold())+r"(?!\w)",lo)]
+              public_locations.update(locations); public_terms.update(labels)
+              values = []
+              # UI element labels/roles, including those absent from the public allowlist, stay encrypted.
+              for m in re.finditer(r'''(?i)(?:\b(?:label|identifier|value|description|title)\s*[:=]\s*|(?<=Tap)\s+|(?<=Find the)\s+)["']([^"'\r\n]{1,100})["']''',text):
+                  v=m[1]
+                  if re.fullmatch(r"[\w .,+×%()’–-]+",v) and not re.search(r"\b(?:return|class|struct|func|var|let|import|secret|token|password|bearer)\b|[A-Za-z0-9]{32,}",v,re.I):
+                      values.append(v)
+              # Assertion values and contrast ratios are useful without echoing arbitrary messages.
+              numbers = re.findall(r'(?<![A-Za-z0-9_./])(?:true|false|nil|[0-9]{1,4}(?:\.[0-9]{1,3})?)(?![A-Za-z0-9_./])',lo)[:10] if words else []
+              fields=[("location",sorted(locations)),("kind",words),("known label",sorted(labels)),("element",values[:5]),("value",numbers)]
+              return " · ".join(k+"="+", ".join(dict.fromkeys(v)) for k,v in fields if v)
+          
+          def inspect(x):
+              if isinstance(x,list):
+                  for v in x: yield from inspect(v)
+              elif isinstance(x,dict):
+                  for k,v in x.items():
+                      if isinstance(v,(dict,list)):
+                          yield from inspect(v)
+                      elif isinstance(v,str) and k in {"name","title","message","failureText","failureMessage","issueDescription","description",
+                                                           "nodeIdentifier","testIdentifier","testIdentifierString","testCaseName","testName","testIdentifierURL",
+                                                           "url","startTime","path","elementDescription","localizedDescription","activityType"}:
+                          yield v
+                  basename=pathlib.Path(str(x.get("filePath",x.get("fileName",x.get("file",x.get("path",x.get("fileURL",""))))))).name
+                  line=x.get("lineNumber",x.get("line"))
+                  if basename in scope and str(line).isdigit(): yield basename+":"+str(line)
+          
+          def get(kind, ident=None):
+              args=["xcrun","xcresulttool","get","test-results",kind,"--path",str(result)]
+              if ident: args+=["--test-id",ident]
+              target=work/("private-xc-"+kind+".json")
+              with target.open("wb") as tmp:
+                  run=subprocess.run(args,stdout=tmp,stderr=subprocess.DEVNULL)
+              if run.returncode or target.stat().st_size>32*1024*1024: return {}
+              try:
+                  with target.open() as f: return json.load(f)
+              except ValueError: return {}
+          
+          def add(s):
+              if s: lines.append(s)
+          
+          def section(title, texts):
+              add("## "+title)
+              seen=set()
+              for text in texts:
+                  s=tokens(text)
+                  if s and s not in seen:
+                      add("- "+s);seen.add(s)
+                  if len(seen)>=1400: break
+              if not seen: add("No matching XCTest diagnostic fields.")
+          
+          nodes=get("tests");summary=get("summary")
+          failed=[]
+          def choose(s):
+              a=test_id(s)
+              if a and a not in failed and len(failed)<3: failed.append(a)
+          def nodes_walk(x):
+              if isinstance(x,list):
+                  for v in x: nodes_walk(v)
+              elif isinstance(x,dict):
+                  if x.get("nodeType")=="Test Case" and str(x.get("result","")).lower()=="failed":
+                      for k in ("nodeIdentifier","nodeIdentifierURL","name"): choose(x.get(k,""))
+                  for v in x.values():
+                      if isinstance(v,(dict,list)): nodes_walk(v)
+          nodes_walk(nodes)
+          failures=summary.get("testFailures",[]) if isinstance(summary,dict) else []
+          for failure in failures:
+              for s in inspect(failure): choose(s)
+              if isinstance(failure,dict):
+                  choose(str(failure.get("targetName",""))+"/"+str(failure.get("testName","")))
+          add("# iOS simulator diagnostics")
+          for k in ("totalTestCount","failedTests","passedTests","skippedTests","expectedFailures"):
+              if isinstance(summary.get(k),int): add(f"- {k}: {summary[k]}")
+          section("Test failures",inspect(failures))
+          for issue in failures:
+              if isinstance(issue, dict):
+                  line = str(issue.get("failureText") or issue.get("failureMessage") or "").splitlines()
+                  if line: add("XCTest assertion: " + line[0][:800])
+
+          for case in failed:
+              for mode in ("test-details","activities"):
+                  detail=get(mode,case)
+                  if not detail: detail=get(mode,case[:-2])
+                  section(case+" / "+mode,inspect(detail))
+          def interesting_log():
+              for f in ("native.log","domain.log"):
+                  if not (work/f).is_file(): continue
+                  with (work/f).open(errors="replace") as stream:
+                      for s in stream:
+                          # Source code, build commands, log bodies and entire lines never enter the report.
+                          if re.search(r"error:|fatal error:|assertion failed|accessibility audit|XCTAssert|failed to tap|no matches found|Test Case .*failed",s,re.I):
+                              yield s[:5000]
+          section("Filtered build and test diagnostics",interesting_log())
+          for loc in sorted(public_locations): print("Test location:",loc)
+          for t in sorted(public_terms): print("Accessibility term:",t)
+          add("## Reviewed failed cases")
+          for c in failed: add("- "+c)
+          report="\n".join(lines).encode("utf-8")
+          limit=512*1024
+          if len(report)>limit: report=report[:limit-64].decode("utf8","ignore").encode("utf8")+b"\n[Report truncated at 512 KiB]\n"
+          key=work/"diag-public.pem"; key.write_text(os.environ["IRL_QA_PUBLIC_KEY"].strip()+"\n")
+          def run(args,blob):
+              q=subprocess.run(args,input=blob,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+              if q.returncode: raise SystemExit("Diagnostics encryption failed.")
+              return q.stdout
+          material=secrets.token_bytes(80)
+          wrapped=run(["openssl","pkeyutl","-encrypt","-pubin","-inkey",str(key),"-pkeyopt","rsa_padding_mode:oaep",
+                       "-pkeyopt","rsa_oaep_md:sha256","-pkeyopt","rsa_mgf1_md:sha256"],material)
+          if not 256<=len(wrapped)<=1024: raise SystemExit("A 2048–8192-bit RSA public key is required.")
+          cipher=run(["openssl","enc","-aes-256-ctr","-K",material[:32].hex(),"-iv",material[32:48].hex()],report)
+          prefix=b"IRLQD001"+struct.pack(">I",len(wrapped))+wrapped
+          (work/"diagnostics.irlqd").write_bytes(prefix+hmac.digest(material[48:],prefix+cipher,"sha256")+cipher)
+          print("Encrypted a curated native-test report for",len(failed),"failed cases.")
+          PY_DIAGNOSTIC
+      - name: Retain encrypted native diagnostics for one day
+        if: ${{ !cancelled() && steps.diagnostic_pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: irl-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/irl-qa/diagnostics.irlqd
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
       - name: Remove QA workspace and report native outcome
         if: always()
         shell: bash
