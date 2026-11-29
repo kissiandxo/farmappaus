@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, sign-check, release, manual-release]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release]
         default: prepare
       snapshot_digest:
         description: SHA-256 of the short-lived, private source snapshot (release only)
@@ -15,7 +15,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: ${{ (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -100,15 +100,15 @@ jobs:
 
   build:
     needs: prepare
-    if: inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check' || inputs.operation == 'verify-fixes'
+    if: inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     runs-on: macos-26
     timeout-minutes: 60
     concurrency:
-      group: ${{ inputs.operation == 'verify-fixes' && 'irl-device-check' || 'testflight' }}
+      group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: d614b493653705cc4eb924e49c7a9d768a356185
-      IRL_TREE: 334583c4b0f4c92477c090721cd5b8fc073187ec
+      IRL_COMMIT: 8c374611ef9d16c75beb66e9c4aec9c3c3d2384c
+      IRL_TREE: 44ca39a015e1ee414d15a6a7c66261ff7c7045cf
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -327,7 +327,7 @@ jobs:
 
   simulator:
     needs: prepare
-    if: inputs.operation == 'simulator' || inputs.operation == 'verify-fixes'
+    if: inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
@@ -337,8 +337,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: d614b493653705cc4eb924e49c7a9d768a356185
-      IRL_TREE: 334583c4b0f4c92477c090721cd5b8fc073187ec
+      IRL_COMMIT: 8c374611ef9d16c75beb66e9c4aec9c3c3d2384c
+      IRL_TREE: 44ca39a015e1ee414d15a6a7c66261ff7c7045cf
     steps:
       - *irl_xcode
       - *irl_verified_source
@@ -381,6 +381,9 @@ jobs:
           selection=()
           if [[ "$IRL_QA_LANE" == storekit262 ]]; then
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
+          elif [[ "$IRL_TEST_MODE" == 'check-dashboard' ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testDashboardAccessibilityAudit)
+            selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testOptionalHealthAndFiveDestinations)
           elif [[ "$IRL_TEST_MODE" == 'verify-fixes' ]]; then
             # The separate 26.2 lane exercises both StoreKit purchases. The 26.5
             # simulator returned an empty local storefront with the identical catalog.
