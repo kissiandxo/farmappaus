@@ -95,8 +95,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     env:
-      IRL_COMMIT: a3bf9e04533e526cf805106ed39b736a9877490e
-      IRL_TREE: 005a69b33293668d813b70ab1132066107e7318a
+      IRL_COMMIT: cd93bf54fafc86782e76436382f754717ee15e64
+      IRL_TREE: 6299df3e3912a5b24242edf1c3ccb5e72e5f80e5
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - name: Select the latest stable Xcode
