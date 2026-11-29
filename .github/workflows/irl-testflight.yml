@@ -107,8 +107,8 @@ jobs:
       group: testflight
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 07a931f7389606a733756e1d57a0430379b91641
-      IRL_TREE: 51f4afd857ae59fa5779bbaedc145f076b43bdf7
+      IRL_COMMIT: 7c3c8d86ac98369b7d49973c7e6c3840ac6ad680
+      IRL_TREE: 2e9888fdb955da608a22f2ebfb09ff7b68fbdab2
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -214,7 +214,7 @@ jobs:
           log="$(mktemp "$RUNNER_TEMP/manual-sign.XXXXXXXX")"
           trap 'rm -f "$log"' EXIT
           if ! Scripts/manual-sign/sign-archive.sh >"$log" 2>&1; then
-            grep -E 'IRL signing validation failed:|IRL signing stopped while|ValueError:|Unexpected executable in release payload|Referenced from:|command not found: fastlane|^.*command not found$' "$log" | cut -c1-450 | head -8 || true
+            grep -E '^IRL (signing|profile|manual signing|temporary signing)' "$log" | cut -c1-450 | head -25 || true
             echo "::error::IRL manual signing failed. See the job summary for the signing phase or missing profile capability."
             exit 1
           fi
@@ -325,8 +325,8 @@ jobs:
     timeout-minutes: 38
     permissions: {}
     env:
-      IRL_COMMIT: 07a931f7389606a733756e1d57a0430379b91641
-      IRL_TREE: 51f4afd857ae59fa5779bbaedc145f076b43bdf7
+      IRL_COMMIT: 7c3c8d86ac98369b7d49973c7e6c3840ac6ad680
+      IRL_TREE: 2e9888fdb955da608a22f2ebfb09ff7b68fbdab2
     steps:
       - *irl_xcode
       - *irl_verified_source
