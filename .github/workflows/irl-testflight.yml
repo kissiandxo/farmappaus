@@ -210,3 +210,64 @@ jobs:
       - name: Clean ephemeral release files
         if: always()
         run: rm -rf "$RUNNER_TEMP/irl-source" "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/compile.log" "$RUNNER_TEMP/upload.log" "$RUNNER_TEMP/irl-asc.p8"
+
+  processing:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.app != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Verify Apple processing and set beta testing notes
+        env:
+          APP_ID: ${{ needs.prepare.outputs.app }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import {sign} from 'node:crypto';
+          import {appendFileSync} from 'node:fs';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const e = process.env;
+          const raw = e.ASC_KEY_P8.trim();
+          const key = raw.startsWith('-----BEGIN') ? raw : Buffer.from(raw, 'base64').toString();
+          const enc = x => Buffer.from(JSON.stringify(x)).toString('base64url');
+          async function api(path, query={}, method='GET', data) {
+            const now = Math.floor(Date.now()/1000);
+            const msg = enc({alg:'ES256',kid:e.ASC_KEY_ID,typ:'JWT'}) + '.' +
+              enc({iss:e.ASC_ISSUER_ID,iat:now,exp:now+300,aud:'appstoreconnect-v1'});
+            const token = msg+'.'+sign('sha256',Buffer.from(msg),{key,dsaEncoding:'ieee-p1363'}).toString('base64url');
+            const url = new URL('/v1/'+path,'https://api.appstoreconnect.apple.com');
+            url.search = new URLSearchParams(query);
+            for (let attempt=1; attempt<=3; attempt++) {
+              const res = await fetch(url,{method,redirect:'error',headers:{
+                Authorization:'Bearer '+token,'Content-Type':'application/json'},body:data?JSON.stringify({data}):undefined});
+              if (res.ok) return await res.json();
+              if (attempt<3 && method==='GET' && (res.status===429 || res.status>=500)) { await delay(5000*attempt); continue; }
+              throw Error('Apple returned HTTP '+res.status+' for '+path);
+            }
+          }
+          let valid;
+          const stop = Date.now()+45*60*1000;
+          while (Date.now()<stop) {
+            const body = await api('builds',{'filter[app]':e.APP_ID,'filter[version]':e.BUILD_NUMBER,
+              include:'preReleaseVersion','fields[preReleaseVersions]':'version,platform','fields[builds]':'version,processingState,preReleaseVersion'});
+            const trains = new Set((body.included||[]).filter(t=>t.attributes.platform==='IOS' && t.attributes.version==='0.1.0').map(t=>t.id));
+            const item = body.data.find(b=>trains.has(b.relationships.preReleaseVersion.data?.id) && b.attributes.version===e.BUILD_NUMBER);
+            const state = item?.attributes.processingState;
+            console.log('Apple processing: '+(state||'awaiting record'));
+            if (state==='VALID') { valid=item; break; }
+            if (state==='FAILED' || state==='INVALID') throw Error('Apple rejected the build during processing.');
+            await delay(30000);
+          }
+          if (!valid) throw Error('Upload returned, but Apple has not confirmed processing in 45 minutes. Check before retrying.');
+          const link='https://appstoreconnect.apple.com/apps/'+e.APP_ID+'/testflight/ios/'+valid.id;
+          appendFileSync(e.GITHUB_STEP_SUMMARY,'Verified [IRL 0.1.0 ('+e.BUILD_NUMBER+')]('+link+') in TestFlight.\n');
+          const locale='en-AU';
+          const whatToTest='Create a character, log and finish a workout, then check the XP receipt and daily missions. Try resuming a saved session and reviewing the weekly report. Apple Health is optional.';
+          const existing=(await api('builds/'+valid.id+'/betaBuildLocalizations')).data.find(x=>x.attributes.locale===locale);
+          if (existing) await api('betaBuildLocalizations/'+existing.id,{},'PATCH',{type:'betaBuildLocalizations',id:existing.id,attributes:{whatsNew:whatToTest}});
+          else await api('betaBuildLocalizations',{},'POST',{type:'betaBuildLocalizations',attributes:{locale,whatsNew:whatToTest},relationships:{build:{data:{type:'builds',id:valid.id}}}});
+          console.log('Verified build; beta testing notes saved.');
+          JS
