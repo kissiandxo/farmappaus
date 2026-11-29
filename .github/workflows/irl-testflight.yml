@@ -26,7 +26,7 @@ jobs:
           node --input-type=module <<'JS'
           import {sign} from 'node:crypto';
           import {appendFileSync} from 'node:fs';
-          const bundle = 'com.projectirl.app';
+          const bundle = 'au.kissiandxo.projectirl';
           const version = '0.1.0';
           const raw = process.env.ASC_KEY_P8.trim();
           const key = raw.startsWith('-----BEGIN') ? raw : Buffer.from(raw, 'base64').toString();
@@ -63,8 +63,8 @@ jobs:
           await identifier(bundle, 'Project IRL', ['HEALTHKIT','APP_GROUPS']);
           await identifier(bundle+'.widgets', 'Project IRL Widgets', ['APP_GROUPS']);
           if (!record) {
-            appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Apple has no accessible app record for `com.projectirl.app`. The app and widget bundle IDs are registered. Create the iOS app in App Store Connect and rerun.\n');
-            throw Error('New App required in App Store Connect for com.projectirl.app.');
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Apple has no accessible app record for `au.kissiandxo.projectirl`. The app and widget bundle IDs are registered. Create the iOS app in App Store Connect and rerun.\n');
+            throw Error('New App required in App Store Connect for au.kissiandxo.projectirl.');
           }
           const trains = await api('preReleaseVersions', null, {'filter[app]':record.id,'filter[platform]':'IOS','filter[version]':version});
           let number = 1;
