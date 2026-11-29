@@ -107,8 +107,8 @@ jobs:
       group: ${{ inputs.operation == 'verify-fixes' && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 74cdf3b08de40bc2a0895f502915c49775fb008e
-      IRL_TREE: fd4e1906541222999e664a8bd003b3926e68dc34
+      IRL_COMMIT: 971bca89a6ef5e367c42a7feee1a5dda9098b456
+      IRL_TREE: a40703415ee897b8b7f5ff9b6bc66787a8f297ac
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -122,8 +122,9 @@ jobs:
               with (app/'Contents/Info.plist').open('rb') as f: version = plistlib.load(f)['CFBundleShortVersionString']
               if re.fullmatch(r'[0-9]+(?:\.[0-9]+)*', version):
                   v = tuple(map(int,version.split('.')))
-                  if v >= (26,): choices.append((v,str(app/'Contents/Developer')))
-          if not choices: raise SystemExit('No stable Xcode 26 or newer found')
+                  compatible = v[:2] == (26,2) if os.environ.get('IRL_QA_LANE') == 'storekit262' else v >= (26,)
+                  if compatible: choices.append((v,str(app/'Contents/Developer')))
+          if not choices: raise SystemExit('The requested stable Xcode installation is unavailable.')
           with open(os.environ['GITHUB_ENV'],'a') as out: print('DEVELOPER_DIR='+max(choices)[1],file=out)
           PY
       - &irl_verified_source
@@ -327,12 +328,17 @@ jobs:
   simulator:
     needs: prepare
     if: inputs.operation == 'simulator' || inputs.operation == 'verify-fixes'
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
     runs-on: macos-26
     timeout-minutes: 38
     permissions: {}
     env:
-      IRL_COMMIT: 74cdf3b08de40bc2a0895f502915c49775fb008e
-      IRL_TREE: fd4e1906541222999e664a8bd003b3926e68dc34
+      IRL_QA_LANE: ${{ matrix.lane }}
+      IRL_COMMIT: 971bca89a6ef5e367c42a7feee1a5dda9098b456
+      IRL_TREE: a40703415ee897b8b7f5ff9b6bc66787a8f297ac
     steps:
       - *irl_xcode
       - *irl_verified_source
@@ -349,27 +355,33 @@ jobs:
           mkdir -m 700 "$work"
           cd "$RUNNER_TEMP/irl-source"
           device="$(python3 - <<'PY'
-          import json, subprocess
+          import json, os, subprocess, sys
           inventory=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","--json"]))
           choices=[]
           for key, devices in inventory["devices"].items():
               if ".iOS-" not in key: continue
               version=tuple(map(int,key.split(".iOS-")[-1].split("-")))
-              if version < (17,): continue
+              if version < (17,) or (os.environ["IRL_QA_LANE"]=="storekit262" and version[:2]!=(26,2)): continue
               for d in devices:
                   if d.get("isAvailable") and d["name"].startswith("iPhone"):
                       choices.append((d["state"]=="Booted",version,d["name"],d["udid"]))
           if not choices: raise SystemExit("No available iOS 17+ iPhone simulator")
-          print(max(choices)[-1])
+          _,version,model,udid=max(choices)
+          print(model+" on iOS "+'.'.join(map(str,version)),file=sys.stderr)
+          print(udid)
           PY
           )"
           xcodebuild -version
-          xcrun simctl list devices | grep -F "$device" | cut -d "(" -f1
           xcrun simctl bootstatus "$device" -b > "$work/boot.log" 2>&1
-          swift test > "$work/domain.log" 2>&1 && domain=0 || domain=$?
+          domain=0
+          if [[ "$IRL_QA_LANE" == current && "$IRL_TEST_MODE" == simulator ]]; then
+            swift test > "$work/domain.log" 2>&1 || domain=$?
+          fi
           echo "iPhone simulator booted. Starting native suites."
           selection=()
-          if [[ "$IRL_TEST_MODE" == 'verify-fixes' ]]; then
+          if [[ "$IRL_QA_LANE" == storekit262 ]]; then
+            selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
+          elif [[ "$IRL_TEST_MODE" == 'verify-fixes' ]]; then
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
             for testname in testDashboardAccessibilityAudit testHealthScopesAreOptionalAndIndividuallySelectable testOptionalHealthAndFiveDestinations; do
               selection+=("-only-testing:ProjectIRLUITests/CharacterJourneyTests/$testname")
@@ -411,7 +423,7 @@ jobs:
           [[ "$domain" == 0 && "$native" == 0 ]]
       - name: Select and encrypt the five principal screen captures
         id: capture
-        if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.lane == 'current' && steps.native.outcome != 'skipped' }}
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
@@ -635,6 +647,19 @@ jobs:
                   line = str(issue.get("failureText") or issue.get("failureMessage") or "").splitlines()
                   if line: add("XCTest assertion: " + line[0][:800])
 
+          attachments=work/"attachments"
+          if (attachments/"manifest.json").is_file():
+              for group in json.loads((attachments/"manifest.json").read_text()):
+                  if "CharacterJourneyTests/testDashboardAccessibilityAudit" not in urllib.parse.unquote(str(group.get("testIdentifier",""))+" "+str(group.get("testIdentifierURL",""))):
+                      continue
+                  for entry in group.get("attachments",[]):
+                      name=str(entry.get("suggestedHumanReadableName",""))
+                      filename=str(entry.get("exportedFileName",""))
+                      if not name.startswith("Dashboard audit finding") or not filename or pathlib.Path(filename).name!=filename: continue
+                      item=attachments/filename
+                      if item.is_file() and not item.is_symlink() and item.stat().st_size<32768:
+                          payload=item.read_text(errors="replace")
+                          add("Dashboard audit attachment: "+payload[:12000])
           for case in failed:
               for mode in ("test-details","activities"):
                   detail=get(mode,case)
@@ -674,7 +699,7 @@ jobs:
         if: ${{ !cancelled() && steps.diagnostic_pack.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: irl-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          name: irl-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}
           path: ${{ runner.temp }}/irl-qa/diagnostics.irlqd
           retention-days: 1
           if-no-files-found: error
