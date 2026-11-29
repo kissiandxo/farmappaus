@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, release]
+        options: [prepare, simulator, sign-check, release, manual-release]
         default: prepare
       snapshot_digest:
         description: SHA-256 of the short-lived, private source snapshot (release only)
@@ -15,7 +15,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: irl-testflight-release
+  group: ${{ inputs.operation == 'simulator' && 'irl-simulator' || 'irl-testflight-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -100,12 +100,15 @@ jobs:
 
   build:
     needs: prepare
-    if: inputs.operation == 'release'
+    if: inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check'
     runs-on: macos-26
     timeout-minutes: 60
+    concurrency:
+      group: testflight
+      cancel-in-progress: false
     env:
-      IRL_COMMIT: 654cc70f614ace8190ab4bca69fcfcf139d29a1e
-      IRL_TREE: 63930dd588f5d6e7706dbd5326b44dcc379435ae
+      IRL_COMMIT: 07a931f7389606a733756e1d57a0430379b91641
+      IRL_TREE: 51f4afd857ae59fa5779bbaedc145f076b43bdf7
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -192,8 +195,31 @@ jobs:
             [[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" == '0.1.0' ]]
           done
           echo "Native Release device archive verified for app and widget." >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign and verify the IRL archive with transient Apple profiles
+        if: inputs.operation == 'sign-check' || inputs.operation == 'manual-release'
+        shell: bash
+        env:
+          IRL_CHECKED_ARCHIVE: ${{ runner.temp }}/unsigned/ProjectIRL.xcarchive
+          IRL_MARKETING_VERSION: '0.1.0'
+          IRL_RELEASE_MODE: ${{ inputs.operation == 'manual-release' && needs.prepare.outputs.app != '' && 'upload' || 'validate' }}
+          IRL_APP_ID: ${{ needs.prepare.outputs.app }}
+          IRL_TEAM_ID: ${{ vars.IRL_TEAM_ID }}
+          ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/irl-source"
+          log="$(mktemp "$RUNNER_TEMP/manual-sign.XXXXXXXX")"
+          trap 'rm -f "$log"' EXIT
+          if ! Scripts/manual-sign/sign-archive.sh >"$log" 2>&1; then
+            grep -E 'IRL signing validation failed:|IRL signing stopped while|ValueError:|Unexpected executable in release payload|Referenced from:|command not found: fastlane|^.*command not found$' "$log" | cut -c1-450 | head -8 || true
+            echo "::error::IRL manual signing failed. See the job summary for the signing phase or missing profile capability."
+            exit 1
+          fi
       - name: Sign both targets and upload to the IRL TestFlight record
-        if: needs.prepare.outputs.app != ''
+        if: inputs.operation == 'release' && needs.prepare.outputs.app != ''
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           IRL_TEAM_ID: ${{ vars.IRL_TEAM_ID }}
@@ -223,7 +249,7 @@ jobs:
           fi
           echo "Xcode completed App Store Connect upload." >> "$GITHUB_STEP_SUMMARY"
       - name: Report pending Apple record
-        if: needs.prepare.outputs.app == ''
+        if: inputs.operation != 'sign-check' && needs.prepare.outputs.app == ''
         run: |
           echo "::error::Device archive compiled. Upload requires the IRL New App record in App Store Connect."
           exit 1
@@ -233,7 +259,7 @@ jobs:
 
   processing:
     needs: [prepare, build]
-    if: needs.prepare.outputs.app != ''
+    if: (inputs.operation == 'release' || inputs.operation == 'manual-release') && needs.prepare.outputs.app != ''
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -294,13 +320,13 @@ jobs:
 
   simulator:
     needs: prepare
-    if: inputs.operation == 'simulator' || inputs.operation == 'release'
+    if: inputs.operation == 'simulator'
     runs-on: macos-26
     timeout-minutes: 38
     permissions: {}
     env:
-      IRL_COMMIT: 654cc70f614ace8190ab4bca69fcfcf139d29a1e
-      IRL_TREE: 63930dd588f5d6e7706dbd5326b44dcc379435ae
+      IRL_COMMIT: 07a931f7389606a733756e1d57a0430379b91641
+      IRL_TREE: 51f4afd857ae59fa5779bbaedc145f076b43bdf7
     steps:
       - *irl_xcode
       - *irl_verified_source
