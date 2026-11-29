@@ -107,8 +107,8 @@ jobs:
       group: testflight
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 7c3c8d86ac98369b7d49973c7e6c3840ac6ad680
-      IRL_TREE: 2e9888fdb955da608a22f2ebfb09ff7b68fbdab2
+      IRL_COMMIT: a0f7bea5aecc4ca3f0269f09145539a5cfcdab64
+      IRL_TREE: dbd39524d28f3784dcc81eaa142ce9cdd7c1a66c
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -218,9 +218,11 @@ jobs:
             echo "::error::IRL manual signing failed. See the job summary for the signing phase or missing profile capability."
             exit 1
           fi
-      - name: Sign both targets and upload to the IRL TestFlight record
-        if: inputs.operation == 'release' && needs.prepare.outputs.app != ''
+      - name: Automatically provision both targets and deliver when the IRL record exists
+        if: inputs.operation == 'release'
         env:
+          IRL_EXPORT_DESTINATION: ${{ needs.prepare.outputs.app != '' && 'upload' || 'export' }}
+          IRL_CLEAN_BUILD: '1'
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           IRL_TEAM_ID: ${{ vars.IRL_TEAM_ID }}
           ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
@@ -247,7 +249,11 @@ jobs:
             grep -E ' error:|^error:|xcodebuild: error:' "$RUNNER_TEMP/upload.log" | cut -c1-500 | tail -20 || true
             exit 1
           fi
-          echo "Xcode completed App Store Connect upload." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$IRL_EXPORT_DESTINATION" == upload ]]; then
+            echo "Xcode completed App Store Connect upload." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Xcode signed and locally exported the app and widget before creating a Store record." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Report pending Apple record
         if: inputs.operation != 'sign-check' && needs.prepare.outputs.app == ''
         run: |
@@ -325,8 +331,8 @@ jobs:
     timeout-minutes: 38
     permissions: {}
     env:
-      IRL_COMMIT: 7c3c8d86ac98369b7d49973c7e6c3840ac6ad680
-      IRL_TREE: 2e9888fdb955da608a22f2ebfb09ff7b68fbdab2
+      IRL_COMMIT: a0f7bea5aecc4ca3f0269f09145539a5cfcdab64
+      IRL_TREE: dbd39524d28f3784dcc81eaa142ce9cdd7c1a66c
     steps:
       - *irl_xcode
       - *irl_verified_source
