@@ -107,8 +107,8 @@ jobs:
       group: ${{ inputs.operation == 'verify-fixes' && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 8db38ac826069a901297fee1daef20570cd7c229
-      IRL_TREE: 3daee09d13dfe9b517e8f6b20b9dfbc2a2bd3378
+      IRL_COMMIT: d614b493653705cc4eb924e49c7a9d768a356185
+      IRL_TREE: 334583c4b0f4c92477c090721cd5b8fc073187ec
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -337,8 +337,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: 8db38ac826069a901297fee1daef20570cd7c229
-      IRL_TREE: 3daee09d13dfe9b517e8f6b20b9dfbc2a2bd3378
+      IRL_COMMIT: d614b493653705cc4eb924e49c7a9d768a356185
+      IRL_TREE: 334583c4b0f4c92477c090721cd5b8fc073187ec
     steps:
       - *irl_xcode
       - *irl_verified_source
@@ -382,10 +382,9 @@ jobs:
           if [[ "$IRL_QA_LANE" == storekit262 ]]; then
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
           elif [[ "$IRL_TEST_MODE" == 'verify-fixes' ]]; then
-            selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
-            for testname in testDashboardAccessibilityAudit testHealthScopesAreOptionalAndIndividuallySelectable testOptionalHealthAndFiveDestinations; do
-              selection+=("-only-testing:ProjectIRLUITests/CharacterJourneyTests/$testname")
-            done
+            # The separate 26.2 lane exercises both StoreKit purchases. The 26.5
+            # simulator returned an empty local storefront with the identical catalog.
+            selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration Debug \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
