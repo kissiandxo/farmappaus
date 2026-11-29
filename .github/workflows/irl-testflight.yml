@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, release]
+        options: [prepare, simulator, release]
         default: prepare
       snapshot_digest:
         description: SHA-256 of the short-lived, private source snapshot (release only)
@@ -53,14 +53,14 @@ jobs:
               Authorization:'Bearer '+token, 'Content-Type':'application/json'}, body:data ? JSON.stringify({data}) : undefined});
             const body = await res.json();
             if (!res.ok) throw Error(path + ': HTTP ' + res.status + ' ' + (body.errors || []).map(x=>x.code + ': ' + x.detail).join('; '));
-            return body.data;
+            return body;
           }
           async function identifier(id, name, capabilities) {
-            const ids = await api('bundleIds', null, {'filter[identifier]':id});
+            const {data: ids} = await api('bundleIds', null, {'filter[identifier]':id});
             let item = ids.find(x => x.attributes.identifier === id);
-            if (!item) item = await api('bundleIds', {type:'bundleIds',attributes:{identifier:id,name,platform:'IOS'}});
+            if (!item) ({data:item}=await api('bundleIds', {type:'bundleIds',attributes:{identifier:id,name,platform:'IOS'}}));
             console.log('Apple registered identifier: ' + id);
-            const existing = await api('bundleIds/'+encodeURIComponent(item.id)+'/bundleIdCapabilities');
+            const {data:existing} = await api('bundleIds/'+encodeURIComponent(item.id)+'/bundleIdCapabilities');
             for (const cap of capabilities) {
               if (!existing.some(x=>x.attributes.capabilityType === cap)) {
                 await api('bundleIdCapabilities',{type:'bundleIdCapabilities', attributes:{capabilityType:cap},
@@ -68,7 +68,7 @@ jobs:
               }
             }
           }
-          const apps = await api('apps', null, {'filter[bundleId]':bundle,'fields[apps]':'bundleId'});
+          const {data:apps} = await api('apps', null, {'filter[bundleId]':bundle,'fields[apps]':'bundleId'});
           const record = apps.find(a=>a.attributes.bundleId===bundle);
           if (!record) console.log('No accessible IRL app record for ' + bundle);
           await identifier(bundle, 'Project IRL', ['HEALTHKIT','APP_GROUPS']);
@@ -77,12 +77,21 @@ jobs:
             appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Apple has no accessible app record for `au.kissiandxo.projectirl`. The app and widget bundle IDs are registered. Create the iOS app in App Store Connect and rerun.\n');
             appendFileSync(process.env.GITHUB_OUTPUT,'number=1\n');
           } else {
-          const trains = await api('preReleaseVersions', null, {'filter[app]':record.id,'filter[platform]':'IOS','filter[version]':version});
-          let number = 1;
-          for (const train of trains) {
-            const builds = await api('builds', null, {'filter[preReleaseVersion]':train.id, sort:'-version',limit:'1','fields[builds]':'version'});
-            if (builds.length) number = Math.max(number, parseInt(builds[0].attributes.version,10)+1);
-          }
+          const query = {'filter[app]':record.id,include:'preReleaseVersion',limit:'200',
+                         'fields[builds]':'version,preReleaseVersion','fields[preReleaseVersions]':'version,platform'};
+          let number = 1, cursor;
+          do {
+            const page = await api('builds', null, cursor ? {...query,cursor} : query);
+            const trains = new Set((page.included||[]).filter(t=>t.attributes.platform==='IOS' && t.attributes.version===version).map(t=>t.id));
+            for (const build of page.data) {
+              if (!trains.has(build.relationships.preReleaseVersion.data?.id)) continue;
+              const value = build.attributes.version;
+              if (!/^[0-9]+(?:\.[0-9]+){0,2}$/.test(value)) throw Error('Existing build has an unexpected version.');
+              number = Math.max(number, Number(value.split('.')[0])+1);
+            }
+            cursor = page.links?.next ? new URL(page.links.next).searchParams.get('cursor') : null;
+            if (page.links?.next && !cursor) throw Error('Review Apple build pagination before release.');
+          } while (cursor);
           if (!Number.isInteger(number) || number < 1 || number > 9999) throw Error('Review the existing build numbering before upload.');
           appendFileSync(process.env.GITHUB_OUTPUT,'app='+record.id+'\nnumber='+number+'\n');
           console.log('App record verified. Release '+version+' ('+number+').');
@@ -95,11 +104,12 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     env:
-      IRL_COMMIT: cd93bf54fafc86782e76436382f754717ee15e64
-      IRL_TREE: 6299df3e3912a5b24242edf1c3ccb5e72e5f80e5
+      IRL_COMMIT: 654cc70f614ace8190ab4bca69fcfcf139d29a1e
+      IRL_TREE: 63930dd588f5d6e7706dbd5326b44dcc379435ae
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
-      - name: Select the latest stable Xcode
+      - &irl_xcode
+        name: Select the latest stable Xcode
         run: |
           python3 - <<'PY'
           import os, pathlib, plistlib, re
@@ -113,7 +123,8 @@ jobs:
           if not choices: raise SystemExit('No stable Xcode 26 or newer found')
           with open(os.environ['GITHUB_ENV'],'a') as out: print('DEVELOPER_DIR='+max(choices)[1],file=out)
           PY
-      - name: Retrieve and verify the approved private IRL revision
+      - &irl_verified_source
+        name: Retrieve and verify the approved private IRL revision
         env:
           SNAPSHOT: ${{ secrets.IRL_SOURCE_SNAPSHOT }}
           DIGEST: ${{ inputs.snapshot_digest }}
@@ -170,7 +181,16 @@ jobs:
             exit 1
           fi
           app="$RUNNER_TEMP/unsigned/ProjectIRL.xcarchive/Products/Applications/ProjectIRL.app"
-          test -x "$app/ProjectIRL" && test -x "$app/PlugIns/IRLWidgets.appex/IRLWidgets"
+          widget="$app/PlugIns/IRLWidgets.appex"
+          test -x "$app/ProjectIRL"
+          test -x "$widget/IRLWidgets"
+          [[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == au.kissiandxo.projectirl ]]
+          [[ "$(plutil -extract CFBundleIdentifier raw "$widget/Info.plist")" == au.kissiandxo.projectirl.widgets ]]
+          [[ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" == false ]]
+          for plist in "$app/Info.plist" "$widget/Info.plist"; do
+            [[ "$(plutil -extract CFBundleVersion raw "$plist")" == "$IRL_BUILD_NUMBER" ]]
+            [[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" == '0.1.0' ]]
+          done
           echo "Native Release device archive verified for app and widget." >> "$GITHUB_STEP_SUMMARY"
       - name: Sign both targets and upload to the IRL TestFlight record
         if: needs.prepare.outputs.app != ''
@@ -271,3 +291,160 @@ jobs:
           else await api('betaBuildLocalizations',{},'POST',{type:'betaBuildLocalizations',attributes:{locale,whatsNew:whatToTest},relationships:{build:{data:{type:'builds',id:valid.id}}}});
           console.log('Verified build; beta testing notes saved.');
           JS
+
+  simulator:
+    needs: prepare
+    if: inputs.operation == 'simulator' || inputs.operation == 'release'
+    runs-on: macos-26
+    timeout-minutes: 38
+    permissions: {}
+    env:
+      IRL_COMMIT: 654cc70f614ace8190ab4bca69fcfcf139d29a1e
+      IRL_TREE: 63930dd588f5d6e7706dbd5326b44dcc379435ae
+    steps:
+      - *irl_xcode
+      - *irl_verified_source
+      - name: Run native simulator tests on the approved revision
+        id: native
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          work="$RUNNER_TEMP/irl-qa"
+          mkdir -m 700 "$work"
+          cd "$RUNNER_TEMP/irl-source"
+          device="$(python3 - <<'PY'
+          import json, subprocess
+          inventory=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","--json"]))
+          choices=[]
+          for key, devices in inventory["devices"].items():
+              if ".iOS-" not in key: continue
+              version=tuple(map(int,key.split(".iOS-")[-1].split("-")))
+              if version < (17,): continue
+              for d in devices:
+                  if d.get("isAvailable") and d["name"].startswith("iPhone"):
+                      choices.append((d["state"]=="Booted",version,d["name"],d["udid"]))
+          if not choices: raise SystemExit("No available iOS 17+ iPhone simulator")
+          print(max(choices)[-1])
+          PY
+          )"
+          xcrun simctl bootstatus "$device" -b > "$work/boot.log" 2>&1
+          swift test > "$work/domain.log" 2>&1 && domain=0 || domain=$?
+          xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration Debug \
+            -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
+            -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
+            -resultBundlePath "$work/tests.xcresult" test > "$work/native.log" 2>&1 && native=0 || native=$?
+          if [[ "$native" != 0 ]]; then
+            grep -E ':[0-9]+:[0-9]+: error:' "$work/native.log" | cut -c1-450 | head -20 || true
+          fi
+          echo "Domain suite exit $domain. Native suite exit $native."
+          if [[ -d "$work/tests.xcresult" ]]; then
+            xcrun xcresulttool get test-results tests --path "$work/tests.xcresult" > "$work/nodes.json" 2>/dev/null || true
+            python3 - "$work/nodes.json" <<'PY'
+          import collections, json, re, sys
+          try:
+              with open(sys.argv[1]) as f: data=json.load(f)
+          except (ValueError,OSError): print("No structured XCTest case summary available."); sys.exit(0)
+          counts=collections.Counter()
+          def visit(x):
+              if isinstance(x,list):
+                  for v in x: visit(v)
+              elif isinstance(x,dict):
+                  if x.get("nodeType")=="Test Case":
+                      state=str(x.get("result","Unknown"))
+                      state=state if state in {"Passed","Failed","Skipped","Expected Failure","Unknown"} else "Other"
+                      counts[state]+=1
+                      if state=="Failed":
+                          name=x.get("nodeIdentifier") or x.get("name") or "Unknown"
+                          if re.fullmatch(r"[A-Za-z0-9_./() -]{1,190}",name): print("Failed test:",name)
+                  for v in x.values():
+                      if isinstance(v,(list,dict)): visit(v)
+          visit(data)
+          print("XCTest case counts:",dict(counts))
+          PY
+          fi
+          [[ "$domain" == 0 && "$native" == 0 ]]
+      - name: Select and encrypt the five principal screen captures
+        id: capture
+        if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
+        shell: bash
+        env:
+          IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
+        run: |
+          set -eu
+          umask 077
+          work="$RUNNER_TEMP/irl-qa"
+          test -d "$work/tests.xcresult" || { echo "No simulator result bundle to inspect."; exit 1; }
+          test -n "$IRL_QA_PUBLIC_KEY" || { echo "Set the IRL_QA_PUBLIC_KEY repository variable."; exit 1; }
+          mkdir -m 700 "$work/attachments" "$work/screens"
+          xcrun xcresulttool export attachments --path "$work/tests.xcresult" --output-path "$work/attachments" > "$work/export.log" 2>&1
+          python3 - "$work" <<'PY'
+          import hashlib, hmac, io, json, os, pathlib, re, secrets, struct, subprocess, sys, tarfile, urllib.parse
+          w=pathlib.Path(sys.argv[1]); exports=w/"attachments"; screens=w/"screens"
+          labels=("Character","Training","Missions","Analytics","Profile")
+          groups=json.loads((exports/"manifest.json").read_text())
+          if not isinstance(groups,list): raise SystemExit("Unsupported attachment manifest format")
+          chosen={}
+          for group in groups:
+              ids=[str(group.get(k,"")) for k in ("testIdentifier","testIdentifierURL")]
+              if not any(re.search(r"(?:^|/)CharacterJourneyTests/testOptionalHealthAndFiveDestinations(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids): continue
+              for att in group.get("attachments",[]):
+                  if att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot"): continue
+                  name=str(att.get("suggestedHumanReadableName",""))
+                  matches=[label for label in labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
+                  if len(matches)!=1: continue
+                  fname=att.get("exportedFileName","")
+                  if not fname or pathlib.Path(fname).name!=fname: raise SystemExit("Invalid exported file name")
+                  src=exports/fname
+                  if src.is_symlink() or not src.is_file(): raise SystemExit("Missing screenshot attachment")
+                  label=matches[0]
+                  if label in chosen: raise SystemExit("Ambiguous screen capture for "+label)
+                  chosen[label]=src
+          missing=[label for label in labels if label not in chosen]
+          if missing: raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
+          for label in labels:
+              src=chosen[label]; dest=screens/(label+".png")
+              if not (0 < src.stat().st_size <= 40*1024*1024): raise SystemExit("Unexpected screen size")
+              subprocess.run(["/usr/bin/sips","-s","format","png",str(src),"--out",str(dest)],check=True,
+                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              if not dest.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"): raise SystemExit("PNG conversion failed")
+          stream=io.BytesIO()
+          with tarfile.open(fileobj=stream,mode="w:gz") as archive:
+              for label in labels:
+                  data=(screens/(label+".png")).read_bytes()
+                  entry=tarfile.TarInfo(label+".png"); entry.size=len(data); entry.mode=0o600
+                  archive.addfile(entry,io.BytesIO(data))
+          public=w/"recipient.pem"; public.write_text(os.environ["IRL_QA_PUBLIC_KEY"].strip()+"\n")
+          def run(cmd,data):
+              done=subprocess.run(cmd,input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+              if done.returncode: raise SystemExit("OpenSSL operation failed; confirm a valid RSA public PEM key.")
+              return done.stdout
+          pub=run(["openssl","pkey","-pubin","-in",str(public),"-pubout","-outform","DER"],None)
+          material=secrets.token_bytes(80); aes=material[:32]; iv=material[32:48]; mac=material[48:]
+          wrapped=run(["openssl","pkeyutl","-encrypt","-pubin","-inkey",str(public),"-pkeyopt","rsa_padding_mode:oaep",
+                       "-pkeyopt","rsa_oaep_md:sha256","-pkeyopt","rsa_mgf1_md:sha256"],material)
+          if not 256 <= len(wrapped) <= 1024: raise SystemExit("Use a 2048–8192-bit RSA public key")
+          encrypted=run(["openssl","enc","-aes-256-ctr","-K",aes.hex(),"-iv",iv.hex()],stream.getvalue())
+          prefix=b"IRLQA001"+struct.pack(">I",len(wrapped))+wrapped
+          tag=hmac.digest(mac,prefix+encrypted,"sha256")
+          (w/"screens.irlqa").write_bytes(prefix+tag+encrypted)
+          print("Encrypted five iPhone screen captures. Recipient fingerprint (SHA-256):",hashlib.sha256(pub).hexdigest())
+          PY
+      - name: Upload encrypted principal-screen captures
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: irl-screens-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/irl-qa/screens.irlqa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Remove QA workspace and report native outcome
+        if: always()
+        shell: bash
+        env:
+          TEST_OUTCOME: ${{ steps.native.outcome }}
+        run: |
+          rm -rf "$RUNNER_TEMP/irl-qa" "$RUNNER_TEMP/irl-source"
+          [[ "$TEST_OUTCOME" == success ]]
