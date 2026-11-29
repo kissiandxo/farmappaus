@@ -1,0 +1,78 @@
+name: IRL TestFlight
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: irl-testflight-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && github.repository == 'kissiandxo/farmappaus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.apple.outputs.app }}
+      number: ${{ steps.apple.outputs.number }}
+    steps:
+      - name: Prepare IRL identifiers and check its TestFlight record
+        id: apple
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import {sign} from 'node:crypto';
+          import {appendFileSync} from 'node:fs';
+          const bundle = 'com.projectirl.app';
+          const version = '0.1.0';
+          const raw = process.env.ASC_KEY_P8.trim();
+          const key = raw.startsWith('-----BEGIN') ? raw : Buffer.from(raw, 'base64').toString();
+          const enc = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
+          const now = Math.floor(Date.now()/1000);
+          const claims = enc({alg:'ES256', kid:process.env.ASC_KEY_ID, typ:'JWT'}) + '.' +
+            enc({iss:process.env.ASC_ISSUER_ID, aud:'appstoreconnect-v1', iat:now, exp:now+300});
+          const token = claims + '.' + sign('sha256', Buffer.from(claims), {key, dsaEncoding:'ieee-p1363'}).toString('base64url');
+          async function api(path, data, query = {}) {
+            const url = new URL('/v1/' + path, 'https://api.appstoreconnect.apple.com');
+            url.search = new URLSearchParams(query);
+            const res = await fetch(url, {method:data ? 'POST' : 'GET', redirect:'error', headers:{
+              Authorization:'Bearer '+token, 'Content-Type':'application/json'}, body:data ? JSON.stringify({data}) : undefined});
+            const body = await res.json();
+            if (!res.ok) throw Error(path + ': HTTP ' + res.status + ' ' + (body.errors || []).map(x=>x.code + ': ' + x.detail).join('; '));
+            return body.data;
+          }
+          async function identifier(id, name, capabilities) {
+            const ids = await api('bundleIds', null, {'filter[identifier]':id});
+            let item = ids.find(x => x.attributes.identifier === id);
+            if (!item) item = await api('bundleIds', {type:'bundleIds',attributes:{identifier:id,name,platform:'IOS'}});
+            console.log('Apple registered identifier: ' + id);
+            const existing = await api('bundleIds/'+encodeURIComponent(item.id)+'/bundleIdCapabilities');
+            for (const cap of capabilities) {
+              if (!existing.some(x=>x.attributes.capabilityType === cap)) {
+                await api('bundleIdCapabilities',{type:'bundleIdCapabilities', attributes:{capabilityType:cap},
+                  relationships:{bundleId:{data:{type:'bundleIds',id:item.id}}}});
+              }
+            }
+          }
+          const apps = await api('apps', null, {'filter[bundleId]':bundle,'fields[apps]':'bundleId'});
+          const record = apps.find(a=>a.attributes.bundleId===bundle);
+          if (!record) console.log('No accessible IRL app record for ' + bundle);
+          await identifier(bundle, 'Project IRL', ['HEALTHKIT','APP_GROUPS']);
+          await identifier(bundle+'.widgets', 'Project IRL Widgets', ['APP_GROUPS']);
+          if (!record) {
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Apple has no accessible app record for `com.projectirl.app`. The app and widget bundle IDs are registered. Create the iOS app in App Store Connect and rerun.\n');
+            throw Error('New App required in App Store Connect for com.projectirl.app.');
+          }
+          const trains = await api('preReleaseVersions', null, {'filter[app]':record.id,'filter[platform]':'IOS','filter[version]':version});
+          let number = 1;
+          for (const train of trains) {
+            const builds = await api('builds', null, {'filter[preReleaseVersion]':train.id, sort:'-version',limit:'1','fields[builds]':'version'});
+            if (builds.length) number = Math.max(number, parseInt(builds[0].attributes.version,10)+1);
+          }
+          if (!Number.isInteger(number) || number < 1 || number > 9999) throw Error('Review the existing build numbering before upload.');
+          appendFileSync(process.env.GITHUB_OUTPUT,'app='+record.id+'\nnumber='+number+'\n');
+          console.log('App record verified. Release '+version+' ('+number+').');
+          JS
