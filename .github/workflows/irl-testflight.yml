@@ -107,8 +107,8 @@ jobs:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 076e882a7b636c834b3e9fdb7cbb59cbb107ba52
-      IRL_TREE: ebf371da6f1ba7cc89b62ccea180fe64b0c0b7e8
+      IRL_COMMIT: 1cb8f9142daf5322c05fe38bc5dbbfe7252e6dd3
+      IRL_TREE: fa12a77cd0cb171cc25b32106d36174b7c2a31f8
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -337,8 +337,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: 076e882a7b636c834b3e9fdb7cbb59cbb107ba52
-      IRL_TREE: ebf371da6f1ba7cc89b62ccea180fe64b0c0b7e8
+      IRL_COMMIT: 1cb8f9142daf5322c05fe38bc5dbbfe7252e6dd3
+      IRL_TREE: fa12a77cd0cb171cc25b32106d36174b7c2a31f8
     steps:
       - *irl_xcode
       - *irl_verified_source
@@ -425,7 +425,7 @@ jobs:
           [[ "$domain" == 0 && "$native" == 0 ]]
       - name: Select and encrypt the five principal screen captures
         id: capture
-        if: ${{ !cancelled() && matrix.lane == 'current' && steps.native.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.lane == 'current' && vars.IRL_QA_PUBLIC_KEY != '' && steps.native.outcome != 'skipped' }}
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
@@ -500,7 +500,7 @@ jobs:
           retention-days: 1
       - name: Collect encrypted native test diagnostics
         id: diagnostic_pack
-        if: ${{ !cancelled() && steps.native.outcome == 'failure' }}
+        if: ${{ !cancelled() && vars.IRL_QA_PUBLIC_KEY != '' && steps.native.outcome == 'failure' }}
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
