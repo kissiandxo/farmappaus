@@ -15,7 +15,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: ${{ inputs.operation == 'simulator' && 'irl-simulator' || 'irl-testflight-release' }}
+  group: ${{ inputs.operation == 'simulator' && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
