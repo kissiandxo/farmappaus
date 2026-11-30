@@ -142,8 +142,8 @@ jobs:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 8dda48cbedd84bc0948234c72dc75599a2a4b191
-      IRL_TREE: 86d30c90c6be9653973f658e5ce99bde725b4da1
+      IRL_COMMIT: 7cd4fe707f1622c92d0ef96668f985a8a27065d5
+      IRL_TREE: 7262f0184b26ad56a6e569717d1e27a86c03f345
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -858,8 +858,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      IRL_COMMIT: 8dda48cbedd84bc0948234c72dc75599a2a4b191
-      IRL_TREE: 86d30c90c6be9653973f658e5ce99bde725b4da1
+      IRL_COMMIT: 7cd4fe707f1622c92d0ef96668f985a8a27065d5
+      IRL_TREE: 7262f0184b26ad56a6e569717d1e27a86c03f345
     steps:
       - *irl_verified_source
       - name: Validate the reviewed App Store screenshots
@@ -1242,8 +1242,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: 8dda48cbedd84bc0948234c72dc75599a2a4b191
-      IRL_TREE: 86d30c90c6be9653973f658e5ce99bde725b4da1
+      IRL_COMMIT: 7cd4fe707f1622c92d0ef96668f985a8a27065d5
+      IRL_TREE: 7262f0184b26ad56a6e569717d1e27a86c03f345
     steps:
       - *irl_xcode
       - *irl_verified_source
