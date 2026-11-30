@@ -1565,12 +1565,14 @@ jobs:
           echo "Domain suite exit $domain. Native suite exit $native."
           if [[ -d "$work/tests.xcresult" ]]; then
             xcrun xcresulttool get test-results tests --path "$work/tests.xcresult" > "$work/nodes.json" 2>/dev/null || true
-            python3 - "$work/nodes.json" <<'PY'
-          import collections, json, re, sys
+            python3 - "$work/nodes.json" "$IRL_TEST_MODE" <<'PYRESULT' || native=1
+          import collections, json, re, sys, urllib.parse
+          avatar=sys.argv[2]=="avatar-test"
           try:
               with open(sys.argv[1]) as f: data=json.load(f)
-          except (ValueError,OSError): print("No structured XCTest case summary available."); sys.exit(0)
-          counts=collections.Counter()
+          except (ValueError,OSError):
+              print("No structured XCTest case summary available."); sys.exit(1 if avatar else 0)
+          counts=collections.Counter(); suites=set()
           def visit(x):
               if isinstance(x,list):
                   for v in x: visit(v)
@@ -1579,14 +1581,23 @@ jobs:
                       state=str(x.get("result","Unknown"))
                       state=state if state in {"Passed","Failed","Skipped","Expected Failure","Unknown"} else "Other"
                       counts[state]+=1
-                      if state=="Failed":
-                          name=x.get("nodeIdentifier") or x.get("name") or "Unknown"
-                          if re.fullmatch(r"[A-Za-z0-9_./() -]{1,190}",name): print("Failed test:",name)
+                      name=x.get("nodeIdentifier") or x.get("name") or "Unknown"
+                      if state=="Failed" and re.fullmatch(r"[A-Za-z0-9_./() -]{1,190}",name): print("Failed test:",name)
+                      if state=="Passed":
+                          for key in ("nodeIdentifier","nodeIdentifierURL"):
+                              path=urllib.parse.unquote(str(x.get(key,"")))
+                              suites.update(re.findall(r"(?:^|[./])([A-Za-z0-9_]+Tests)/test",path))
                   for v in x.values():
                       if isinstance(v,(list,dict)): visit(v)
           visit(data)
           print("XCTest case counts:",dict(counts))
-          PY
+          if avatar:
+              expected={"PhotoAvatarRenderTests","CharacterSceneTests","PhotoAvatarVaultTests","AvatarPhotoAnalysisTests","PhotoAvatarJourneyTests"}
+              missing=expected-suites
+              if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
+              sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
+          PYRESULT
+          elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then native=1
           fi
           if [[ "$native" != 0 ]]; then
             grep -E 'error:|XCTAssert|XCTUnwrap|Failed to|failed -' "$work"/native.log 2>/dev/null | cut -c1-500 | tail -38 || true
