@@ -819,6 +819,8 @@ jobs:
               const versions=(await api('apps/'+e.APP_ID+'/appStoreVersions',{'filter[platform]':'IOS','fields[appStoreVersions]':'versionString,appStoreState,releaseType,copyright',limit:'20'})).data;
               console.log('iOS versions: '+JSON.stringify(versions.map(v=>({version:v.attributes.versionString,state:v.attributes.appStoreState,release:v.attributes.releaseType,copyrightFilled:Boolean(v.attributes.copyright)}))));
               for(const v of versions) {
+                const selected=(await api('appStoreVersions/'+v.id+'/build',{'fields[builds]':'version'})).data;
+                console.log('Retail version '+v.attributes.versionString+' selected build: '+(selected?.attributes.version ?? 'none')+'.');
                 const locs=(await api('appStoreVersions/'+v.id+'/appStoreVersionLocalizations')).data;
                 for(const loc of locs) {
                   const attrs=loc.attributes;
@@ -1821,7 +1823,7 @@ jobs:
               elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview","TurntableShareSheet","TurntableShareProbe")
               elif avatar and from_case("CharacterSceneTests/testFittedSceneContentDropsOutOfSnapshotsAndRestoresItsPose"): allowed_labels=("FigurePrivacyPhases",)
               elif avatar and from_case("PhotoAvatarRenderTests/testRearShoulderStripSeparatesTheDarkSleeveWithoutFloodingTheFigure"): allowed_labels=("FigureShoulderRim",)
-              elif avatar and from_case("PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit"): allowed_labels=("FigureTank",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit"): allowed_labels=("FigureTank","FigureTankUnselected")
               elif avatar and from_case("PhotoAvatarRenderTests/testCollectorGrowthAtTheSameAngleForBothForms"): allowed_labels=("FigureGrowthProgression",)
               elif avatar and from_case("PhotoAvatarRenderTests/testSecondFictionalPortraitAndSideProfileUseTheirOwnImageEvidence"): allowed_labels=("AvatarSecondPortrait","AvatarSecondPaint","SecondPortraitOrbit")
               elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
@@ -1870,7 +1872,7 @@ jobs:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureShoulderRim","TurntableDecodedFrames","FigurePrivacyPhases","TurntableShareSheet","TurntableShareProbe","FaceMarkersReview")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureTankUnselected","FigureShoulderRim","TurntableDecodedFrames","FigurePrivacyPhases","TurntableShareSheet","TurntableShareProbe","FaceMarkersReview")
               labels+=tuple(label for label in extras if label in chosen)
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
