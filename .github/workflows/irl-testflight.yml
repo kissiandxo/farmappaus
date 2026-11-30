@@ -8,7 +8,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -46,7 +46,7 @@ env:
     -----END PUBLIC KEY-----
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -1465,14 +1465,66 @@ jobs:
           }
           JS
 
+  vision-probe:
+    needs: prepare
+    if: inputs.operation == 'avatar-probe'
+    runs-on: xcode-27
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      IRL_COMMIT: 3ec2b30db65c1710f0b288e131918f04cab9075d
+      IRL_TREE: 14446fa7e882b2db4b73c7db0a7d2276601d77d0
+    steps:
+      - *irl_xcode
+      - *irl_verified_source
+      - name: Check Apple Vision on the two fictional QA references
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/irl-source"
+          trap 'rm -rf "$RUNNER_TEMP/irl-source" "$RUNNER_TEMP/irl-probe"' EXIT
+          mkdir "$RUNNER_TEMP/irl-probe"
+          cat > "$RUNNER_TEMP/irl-probe/Probe.swift" <<'SWIFT'
+          import Foundation
+          import Vision
+          import ImageIO
+          @main struct Probe {
+              static func main() async throws {
+                  let face=try Data(contentsOf: URL(fileURLWithPath:"NativeTests/AvatarReferenceFace.jpg"))
+                  let body=try Data(contentsOf: URL(fileURLWithPath:"NativeTests/AvatarReferenceBody.jpg"))
+                  let thumbnail=try AvatarPhotoAnalysis.thumbnail(face)
+                  let request=VNDetectFaceLandmarksRequest()
+                  try VNImageRequestHandler(cgImage:thumbnail,options:[:]).perform([request])
+                  for f in request.results ?? [] {
+                      let points=[f.landmarks?.leftEye,f.landmarks?.rightEye,f.landmarks?.outerLips].map{$0?.pointCount ?? 0}
+                      print("Fictional face: confidence",f.confidence,"yaw",f.yaw?.doubleValue ?? 0,"landmark counts",points)
+                  }
+                  var failures=0
+                  do {
+                      let result=try await AvatarPhotoAnalysis.face(from: face)
+                      guard let src=CGImageSourceCreateWithData(result.faceTexture as CFData,nil),let image=CGImageSourceCreateImageAtIndex(src,0,nil) else { throw AvatarPhotoAnalysis.Failure.unreadable }
+                      print("Registered texture dimensions",image.width,image.height)
+                  } catch { print("Face analysis result:",error.localizedDescription); failures+=1 }
+                  do {
+                      let result=try await AvatarPhotoAnalysis.physique(from: body)
+                      print("Completed physique fit; partial:",result.partial)
+                  } catch { print("Physique analysis result:",error.localizedDescription); failures+=1 }
+                  guard failures==0 else { exit(1) }
+              }
+          }
+          SWIFT
+          xcrun swiftc -parse-as-library Core/AvatarPhotoSamples.swift App/AvatarPhotoAnalysis.swift App/PortraitRaster.swift "$RUNNER_TEMP/irl-probe/Probe.swift" -o "$RUNNER_TEMP/irl-probe/probe"
+          "$RUNNER_TEMP/irl-probe/probe"
+  
   simulator:
     needs: prepare
-    if: inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 38
     permissions: {}
     env:
@@ -1540,6 +1592,8 @@ jobs:
           selection=()
           if [[ "$IRL_QA_LANE" == storekit262 ]]; then
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
+          elif [[ "$IRL_TEST_MODE" == 'avatar-core' ]]; then
+            selection+=(-only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests -only-testing:ProjectIRLTests/PhotoAvatarRenderTests)
           elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
             selection+=(-only-testing:ProjectIRLTests/PhotoAvatarRenderTests -only-testing:ProjectIRLTests/CharacterSceneTests -only-testing:ProjectIRLTests/PhotoAvatarVaultTests -only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests)
             selection+=(-only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests)
@@ -1567,7 +1621,7 @@ jobs:
             selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
           configuration=Debug
-          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
+          if [[ "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
@@ -1580,7 +1634,7 @@ jobs:
             xcrun xcresulttool get test-results tests --path "$work/tests.xcresult" > "$work/nodes.json" 2>/dev/null || true
             python3 - "$work/nodes.json" "$IRL_TEST_MODE" <<'PYRESULT' || native=1
           import collections, json, os, re, sys, urllib.parse
-          avatar=sys.argv[2]=="avatar-test"
+          avatar=sys.argv[2] in {"avatar-test","avatar-core"}
           try:
               with open(sys.argv[1]) as f: data=json.load(f)
           except (ValueError,OSError):
@@ -1606,6 +1660,7 @@ jobs:
           print("XCTest case counts:",dict(counts))
           if avatar:
               expected={"PhotoAvatarRenderTests","CharacterSceneTests","PhotoAvatarVaultTests","AvatarPhotoAnalysisTests","PhotoAvatarJourneyTests"}
+              if sys.argv[2]=="avatar-core": expected={"AvatarPhotoAnalysisTests","PhotoAvatarRenderTests"}
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
@@ -1616,7 +1671,7 @@ jobs:
           if os.environ.get("IRL_INCLUDE_WATER")=="1" and "WaterXPJourneyTests" not in suites:
               print("Missing passing water XP journey"); sys.exit(1)
           PYRESULT
-          elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then native=1
+          elif [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'avatar-core' ]]; then native=1
           fi
           if [[ "$native" != 0 ]]; then
             grep -E 'error:|XCTAssert|XCTUnwrap|Failed to|failed -' "$work"/native.log 2>/dev/null | cut -c1-500 | tail -38 || true
@@ -1642,7 +1697,7 @@ jobs:
           w=pathlib.Path(sys.argv[1]); exports=w/"attachments"; screens=w/"screens"
           store=os.environ["CAPTURE_OPERATION"]=="store-test"
           labels=("StoreCharacter","StoreFemale","StoreMale","StoreTraining","StoreMacros") if store else ("Character","Training","Missions","Analytics","Profile")
-          avatar=os.environ["CAPTURE_OPERATION"]=="avatar-test"
+          avatar=os.environ["CAPTURE_OPERATION"] in {"avatar-test","avatar-core"}
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
           groups=json.loads((exports/"manifest.json").read_text())
           if not isinstance(groups,list): raise SystemExit("Unsupported attachment manifest format")
