@@ -1505,6 +1505,7 @@ jobs:
                       let result=try await AvatarPhotoAnalysis.face(from: face)
                       guard let src=CGImageSourceCreateWithData(result.faceTexture as CFData,nil),let image=CGImageSourceCreateImageAtIndex(src,0,nil) else { throw AvatarPhotoAnalysis.Failure.unreadable }
                       print("Registered texture dimensions",image.width,image.height)
+                      print(String(format:"Fictional reference colors: skin %06x hair %06x",result.skinRGB,result.hairRGB))
                   } catch { print("Face analysis result:",error.localizedDescription); failures+=1 }
                   do {
                       let result=try await AvatarPhotoAnalysis.physique(from: body)
