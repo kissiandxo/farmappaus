@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-test]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-test]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -310,7 +310,7 @@ jobs:
 
   processing:
     needs: [prepare, build]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'external-review' || inputs.operation == 'store-status')
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'shared-invite' || inputs.operation == 'external-review' || inputs.operation == 'store-status')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -320,11 +320,11 @@ jobs:
           STORE_ACTION: ${{ inputs.operation == 'store-status' && inputs.operation || '' }}
           EXTERNAL_REVIEW: ${{ inputs.operation == 'external-review' }}
           REFRESH_INVITATION: ${{ inputs.refresh_invitation }}
-          INVITE_TESTERS: ${{ inputs.operation == 'invite-testers' }}
-          INVITE_TARGETS: ${{ inputs.operation == 'invite-testers' && secrets.IRL_INVITE_TARGETS || '' }}
+          INVITE_TESTERS: ${{ inputs.operation == 'invite-testers' || inputs.operation == 'shared-invite' }}
+          INVITE_TARGETS: ${{ inputs.operation == 'shared-invite' && secrets.IRL_SHARED_INVITE_TARGET || inputs.operation == 'invite-testers' && secrets.IRL_INVITE_TARGETS || '' }}
           PREPARE_GROUP: ${{ inputs.operation == 'internal-group' }}
           INSPECT_ONLY: ${{ inputs.operation == 'inspect-existing' }}
-          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'external-review' || inputs.operation == 'store-status') && inputs.existing_build || needs.prepare.outputs.number }}
+          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'shared-invite' || inputs.operation == 'external-review' || inputs.operation == 'store-status') && inputs.existing_build || needs.prepare.outputs.number }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
@@ -556,7 +556,74 @@ jobs:
               } while(cursor);
               return rows;
             };
-            if (e.IRL_MARKETING_VERSION==='1.0') {
+            async function resolveSharedTester(target) {
+              if (targets.length !== 1 || e.IRL_MARKETING_VERSION !== '1.0' || e.BUILD_NUMBER !== '2' || target.email)
+                throw Error('Shared tester verification requires a single private name and the designated build.');
+              const fold = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu,'').trim().toLowerCase();
+              const words = str => fold(str).split(/[^\p{L}]+/u).filter(Boolean);
+              const sought = fold(target.firstName);
+              if (!/^\p{L}{3,32}$/u.test(sought)) throw Error('A single given name is required.');
+              const apps = await all('apps',{'fields[apps]':'name,bundleId'});
+              const farm = apps.filter(a=>a.attributes.bundleId === 'au.farmdirect.app');
+              const visera = apps.filter(a=>words(a.attributes.name).includes('visera') || words(a.attributes.bundleId).includes('visera'));
+              if (farm.length!==1 || visera.length!==1 || farm[0].id===visera[0].id)
+                throw Error('Could not uniquely identify both reference apps. Farm matches '+farm.length+', VISERA matches '+visera.length+'.');
+              const fields = {'fields[betaTesters]':'firstName,lastName,email'};
+              async function roster(app) {
+                const groups = await all('apps/'+app.id+'/betaGroups',{'fields[betaGroups]':'name'});
+                const rows = await all('betaTesters',{...fields,'filter[apps]':app.id});
+                for (const g of groups) rows.push(...await all('betaGroups/'+g.id+'/betaTesters',fields));
+                return rows;
+              }
+              const [left,right] = await Promise.all([roster(farm[0]),roster(visera[0])]);
+              const byID=new Map(), byEmail=new Map(), shared=new Map();
+              for(const r of right) {
+                if(r.id) { const list=byID.get(r.id)||[]; list.push(r); byID.set(r.id,list); }
+                const email=norm(r.attributes.email);
+                if(email) { const list=byEmail.get(email)||[]; list.push(r); byEmail.set(email,list); }
+              }
+              for(const l of left) {
+                const email=norm(l.attributes.email);
+                for(const r of [...(byID.get(l.id)||[]),...(byEmail.get(email)||[])]) {
+                  const other=norm(r.attributes.email);
+                  if(email && other && email!==other) throw Error('Reference roster records disagree on the tester address.');
+                  const key=email||other||('anonymous:'+l.id);
+                  const list=shared.get(key)||[]; list.push(l.attributes,r.attributes); shared.set(key,list);
+                }
+              }
+              const strong=[], weak=[];
+              for(const [address, attrs] of shared) {
+                const local=address.includes('@') ? address.split('@')[0] : '';
+                const names=[...new Set(attrs.map(a=>fold(a.firstName)).filter(Boolean))];
+                const last=[...new Set(attrs.map(a=>fold(a.lastName)).filter(Boolean))];
+                const nameHit=names.some(n=>words(n)[0]===sought) || (!names.length && last.some(n=>words(n)[0]===sought));
+                const conflict=names.some(n=>words(n)[0]!==sought);
+                const localHit=words(local).includes(sought) || last.some(n=>fold(local)===sought+words(n).join(''));
+                const informativePrefix=fold(local).startsWith(sought) && !names.length;
+                const similar=word=>word.length>2 && (word.replace(/[iy]/g,'')===sought.replace(/[iy]/g,'') || word===sought.replace(/[iy]/g,''));
+                if(!conflict && (nameHit || localHit)) strong.push(address);
+                else if (informativePrefix || nameHit || localHit || [...names.flatMap(words),...words(local)].some(similar)) weak.push(address);
+              }
+              if(strong.length===1 && strong[0].includes('@')) {
+                console.log('Unique tester verified independently in both reference app rosters.');
+                return strong[0];
+              }
+              // Only a transient public encryption key enters Actions. Ambiguous hints leave encrypted.
+              if(target.hintPublicKey) {
+                const hints=[...new Set([...strong,...weak,...(shared.size<=6 ? [...shared.keys()] : [])])].slice(0,6)
+                  .map(x=>x.includes('@') ? x.slice(0,2)+'***@'+x.split('@')[1].slice(0,1)+'***' : 'anonymous');
+                const {publicEncrypt}=await import('node:crypto');
+                const hint=publicEncrypt({key:target.hintPublicKey,oaepHash:'sha256'},Buffer.from(JSON.stringify(hints)));
+                console.log('Encrypted private tester hints '+hint.toString('base64'));
+              }
+              throw Error('Reference roster verification requires clarification. Strong matches '+strong.length+', other potential matches '+weak.length+', shared accounts '+shared.size+'.');
+            }
+            if (targets.some(t=>t.sharedReferenceApps)) {
+              if (targets.length!==1 || !targets[0].sharedReferenceApps) throw Error('Invalid mixed tester request.');
+              const address=await resolveSharedTester(targets[0]);
+              targets[0]={email:address,sharedReferenceApps:true};
+            }
+            if (e.IRL_MARKETING_VERSION==='1.0' && !targets.some(t=>t.sharedReferenceApps)) {
               const attrs={whatsNew:'Rotate the character on the dashboard and muscle map, choose a body appearance, and tap a muscle. In Analytics → Macros, take or choose a food photo, check the suggested ingredients and portions, then save a meal. In Profile, opt in to a workout, macro or recovery reminder and check that tapping it opens the right log.'};
               const loc=(await all('builds/'+valid.id+'/betaBuildLocalizations')).find(l=>l.attributes.locale==='en-AU');
               if (loc && loc.attributes.whatsNew!==attrs.whatsNew) await api('betaBuildLocalizations/'+loc.id,{},'PATCH',{type:'betaBuildLocalizations',id:loc.id,attributes:attrs});
@@ -571,7 +638,8 @@ jobs:
             const userFields={'fields[users]':'username,firstName,roles,allAppsVisible'};
             const users=await all('users',userFields);
             const emailOf=t=>norm(t.attributes.email);
-            if (!await hasBuild()) {
+            const internalHasBuild=await hasBuild();
+            if (!internalHasBuild && !targets.some(t=>t.sharedReferenceApps)) {
               if (e.IRL_MARKETING_VERSION!=='1.0') throw Error('Unexpected unassigned beta train.');
               const allowed=new Set(targets.filter(t=>t.email).map(t=>norm(t.email)));
               for (const t of targets.filter(t=>t.firstName)) {
@@ -614,7 +682,7 @@ jobs:
               }
               const address=email || [...emails][0];
               const existing=(await members()).find(t=>emailOf(t)===address);
-              if (existing) { await confirmInternal(existing,label); continue; }
+              if (existing && (!target.sharedReferenceApps || internalHasBuild)) { await confirmInternal(existing,label); continue; }
               const teamUser=foundUsers.find(u=>norm(u.attributes.username)===address);
               const hasRole=teamUser?.attributes.roles?.some(role=>['ACCOUNT_HOLDER','ADMIN','APP_MANAGER','DEVELOPER','MARKETING'].includes(role));
               const appVisible=hasRole && (teamUser.attributes.allAppsVisible || (await all('users/'+teamUser.id+'/visibleApps',{'fields[apps]':'bundleId'})).some(app=>app.id===e.APP_ID));
@@ -635,28 +703,44 @@ jobs:
                 catch(err) { if (!err.message.includes('HTTP 409')) throw err; }
                 return await member();
               }
-              const internal=appVisible && await enroll(group.id);
+              const internal=appVisible && (!target.sharedReferenceApps || internalHasBuild) && await enroll(group.id);
               if (internal) { await confirmInternal(internal,label); continue; }
               const extName='IRL '+e.IRL_MARKETING_VERSION+' Build '+e.BUILD_NUMBER+' Invitations';
               let ext=(await all('apps/'+e.APP_ID+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds'})).find(g=>g.attributes.name===extName);
+              if (!ext && target.sharedReferenceApps) throw Error('Verified private release group unavailable.');
               if (!ext) ext=(await api('betaGroups',{},'POST',{type:'betaGroups',attributes:{name:extName,isInternalGroup:false,publicLinkEnabled:false,hasAccessToAllBuilds:false},relationships:{app:{data:{type:'apps',id:e.APP_ID}}}})).data;
               if (ext.attributes.isInternalGroup || ext.attributes.publicLinkEnabled || ext.attributes.hasAccessToAllBuilds) throw Error('Expected a private external group for this build.');
               const extBase='betaGroups/'+ext.id;
               const assigned=async()=>await all(extBase+'/builds',{'fields[builds]':'version'});
               const attached=await assigned();
               if (attached.some(b=>b.id!==valid.id)) throw Error('Unexpected build in the external group.');
+              if (!attached.length && target.sharedReferenceApps) throw Error('Verified release group lacks this build.');
               if (!attached.length) await api(extBase+'/relationships/builds',{},'POST',[{type:'builds',id:valid.id}]);
               if (!(await assigned()).some(b=>b.id===valid.id)) throw Error('Apple has not confirmed the external build assignment.');
               const saved=await enroll(ext.id);
               if (!saved) throw Error(label+'external membership unconfirmed.');
               const state=saved.attributes.state;
               console.log(label+'verified in the private external group'+(typeof state==='string' && /^[A-Z_]+$/.test(state)?' ('+state+')':'')+'.');
+              if (target.sharedReferenceApps && e.REFRESH_INVITATION==='true') {
+                const detail=(await api('builds/'+valid.id+'/buildBetaDetail')).data.attributes;
+                if (['IN_BETA_TESTING','READY_FOR_BETA_TESTING'].includes(detail.externalBuildState)) {
+                  try {
+                    await api('betaTesterInvitations',{},'POST',{type:'betaTesterInvitations',relationships:{app:{data:{type:'apps',id:e.APP_ID}},betaTester:{data:{type:'betaTesters',id:saved.id}}}});
+                    console.log(label+'Apple accepted the targeted external TestFlight email invitation.');
+                  } catch(err) {
+                    if (!err.message.includes('HTTP 409')) throw err;
+                    const reason=(err.appleDetails||[]).join(' ').toLowerCase();
+                    console.log(label+'targeted invitation conflict. Already accepted: '+reason.includes('already accepted')+'. Already invited: '+reason.includes('already invited')+'.');
+                  }
+                }
+              }
               usedExternal=true;
             }
             if (usedExternal) {
               const detail=(await api('builds/'+valid.id+'/buildBetaDetail')).data;
               const state=detail.attributes.externalBuildState;
               console.log('External build state: '+state+'; automatic notifications: '+detail.attributes.autoNotifyEnabled);
+              if (targets.some(t=>t.sharedReferenceApps)) process.exit(0);
               if (state==='READY_FOR_BETA_SUBMISSION') {
                 const review=(await api('apps/'+e.APP_ID+'/betaAppReviewDetail',{'fields[betaAppReviewDetails]':'contactFirstName,contactLastName,contactEmail,contactPhone,notes,demoAccountRequired'})).data;
                 const notes='IRL works offline and does not require an account. Create a character, open Training, log a set and finish a workout. The XP receipt, daily missions and Analytics update from the saved workout. Apple Health imports are optional and read-only.';
