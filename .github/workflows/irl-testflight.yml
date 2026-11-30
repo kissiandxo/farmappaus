@@ -2176,7 +2176,7 @@ jobs:
               elif avatar and from_case("EditionArchiveJourneyTests/testReviewTheReceiptCompareTwoEarnedFiguresAndPrepareEarlierEditionCard"): allowed_labels=("EarnedCollectorEdition",)
               elif avatar and from_case("CharacterHeroJourneyTests/testCollectorCardKeepsTheFullAthleteAndWorkoutActionOnScreen"): allowed_labels=("CollectorDashboard",)
               elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
-              elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable",)
+              elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable","TurntableDecodedFrames")
               elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview",)
               elif avatar and from_case("PhotoAvatarRenderTests/testRearShoulderStripSeparatesTheDarkSleeveWithoutFloodingTheFigure"): allowed_labels=("FigureShoulderRim",)
               elif avatar and from_case("PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit"): allowed_labels=("FigureTank",)
@@ -2226,7 +2226,7 @@ jobs:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureShoulderRim")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureShoulderRim","TurntableDecodedFrames")
               labels+=tuple(label for label in extras if label in chosen)
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if training and "TrainingStrengthInspection" in chosen: labels=labels+("TrainingStrengthInspection",)
@@ -2414,7 +2414,7 @@ jobs:
           failed=[]
           def choose(s):
               a=test_id(s)
-              if a and a not in failed and len(failed)<3: failed.append(a)
+              if a and a not in failed and len(failed)<8: failed.append(a)
           def nodes_walk(x):
               if isinstance(x,list):
                   for v in x: nodes_walk(v)
@@ -2437,6 +2437,10 @@ jobs:
               if isinstance(issue, dict):
                   line = str(issue.get("failureText") or issue.get("failureMessage") or "").splitlines()
                   if line: add("XCTest assertion: " + line[0][:800])
+                  if line:
+                      diagnostic=re.search(r"Turntable failed after [0-9]{1,3} submitted frames\. encoder stage=(?:configuration|start|pool|writer|backpressure|allocate|context|append|finish) frame=[0-9]{1,3} writer=[0-9]{1,2} error=(?:[a-zA-Z.]{1,45}|none)/-?[0-9]{1,12} pixel=-?[0-9]{1,12}",line[0])
+                      if diagnostic and os.environ.get("CAPTURE_OPERATION") in {"avatar-core","avatar-test"}:
+                          print("Synthetic video diagnostic:",diagnostic.group(0))
 
           attachments=work/"attachments"
           if (attachments/"manifest.json").is_file():
