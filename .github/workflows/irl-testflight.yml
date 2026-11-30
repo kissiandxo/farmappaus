@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-test]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-assets, store-test]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -854,7 +854,7 @@ jobs:
 
   store-submit:
     needs: prepare
-    if: inputs.operation == 'store-submit' || inputs.operation == 'store-metadata'
+    if: inputs.operation == 'store-submit' || inputs.operation == 'store-metadata' || inputs.operation == 'store-assets'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -863,12 +863,13 @@ jobs:
     steps:
       - *irl_verified_source
       - name: Validate the reviewed App Store screenshots
-        if: inputs.operation == 'store-submit'
+        if: inputs.operation == 'store-submit' || inputs.operation == 'store-assets'
         run: python3 "$RUNNER_TEMP/irl-source/Release/StoreScreens/verify-screens.py"
       - name: Submit the exact Train4XP version and confirm the public review state
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
           BUILD_NUMBER: ${{ inputs.existing_build }}
+          STORE_ASSETS_ONLY: ${{ inputs.operation == 'store-assets' }}
           STORE_METADATA_ONLY: ${{ inputs.operation == 'store-metadata' }}
           IRL_SUPPORT_URL: https://kissiandxo.github.io/train4xp-support/support.html
           IRL_PRIVACY_URL: https://kissiandxo.github.io/train4xp-support/privacy.html
