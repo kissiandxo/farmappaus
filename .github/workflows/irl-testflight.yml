@@ -1583,10 +1583,27 @@ jobs:
             touch -t 201606111200 NativeTests/AvatarReferenceNoPose.jpg
             xcrun simctl addmedia "$device" NativeTests/AvatarReferenceNoPose.jpg
             export TEST_RUNNER_TRAIN4XP_PHOTO_FIXTURES=1
+            # Start the system Photos library on the disposable fixture device while compiling.
+            xcrun simctl launch "$device" com.apple.mobileslideshow >/dev/null
           fi
           domain=0
           if [[ "$IRL_QA_LANE" == current && ( "$IRL_TEST_MODE" == simulator || "$IRL_TEST_MODE" == 'avatar-test' ) ]]; then
             swift test > "$work/domain.log" 2>&1 || domain=$?
+          fi
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
+            python3 - "$device" <<'PYLIB'
+          import json, pathlib, sqlite3, subprocess, sys
+          devices=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","--json"]))["devices"]
+          entry=next(d for group in devices.values() for d in group if d["udid"]==sys.argv[1])
+          database=pathlib.Path(entry["dataPath"])/"Media/PhotoData/Photos.sqlite"
+          if database.is_file():
+              try:
+                  with sqlite3.connect(database.as_uri()+"?mode=ro",uri=True,timeout=3) as db:
+                      total=db.execute("SELECT COUNT(*) FROM ZASSET").fetchone()[0]
+                  print("Photos library indexed assets on the disposable iPhone:",total)
+              except sqlite3.DatabaseError: print("This system Photos database does not expose an index count.")
+          PYLIB
+            xcrun simctl terminate "$device" com.apple.mobileslideshow >/dev/null 2>&1 || true
           fi
           echo "iPhone simulator booted. Starting native suites."
           selection=()
