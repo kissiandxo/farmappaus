@@ -388,7 +388,15 @@ jobs:
                 if (e.INSPECT_ONLY==='true' && upload.messages.length===0) console.log('Apple delivery lookup returned no matching upload.');
               } catch (err) { if (e.INSPECT_ONLY==='true') throw err; }
             }
-            if (e.INSPECT_ONLY==='true') process.exit(0);
+            if (e.INSPECT_ONLY==='true') {
+              if (item && state==='VALID') {
+                const appGroups = await api('apps/'+e.APP_ID+'/betaGroups', {'fields[betaGroups]':'isInternalGroup',limit:'200'});
+                const buildGroups = await api('builds/'+item.id+'/betaGroups', {'fields[betaGroups]':'isInternalGroup',limit:'200'});
+                const count = list=>list.data.filter(group=>group.attributes.isInternalGroup === true).length;
+                console.log('Internal groups on IRL app: '+count(appGroups)+'. Assigned to this build: '+count(buildGroups)+'.');
+              }
+              process.exit(0);
+            }
             if (state==='VALID') { valid=item; break; }
             if (state==='FAILED' || state==='INVALID') throw Error('Apple rejected the build during processing.');
             await delay(30000);
