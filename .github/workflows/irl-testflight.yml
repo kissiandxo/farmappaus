@@ -514,6 +514,32 @@ jobs:
             [[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" == "$IRL_MARKETING_VERSION" ]]
           done
           echo "Native Release device archive verified for app and widget." >> "$GITHUB_STEP_SUMMARY"
+      - name: Compile the native and UI test bundles for iPhone Simulator
+        if: inputs.operation == 'device-compile'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/irl-source"
+          test_root="$RUNNER_TEMP/irl-test-compilation"
+          if ! xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration Release \
+              -destination 'generic/platform=iOS Simulator' -derivedDataPath "$test_root" \
+              ENABLE_TESTABILITY=YES CODE_SIGNING_ALLOWED=NO build-for-testing >"$RUNNER_TEMP/test-compile.log" 2>&1; then
+            grep -E ' error:|^error:|xcodebuild: error:' "$RUNNER_TEMP/test-compile.log" | cut -c1-450 | head -40 || true
+            exit 1
+          fi
+          python3 - "$test_root" <<'PYBUNDLES'
+          import pathlib, plistlib, sys
+          build = pathlib.Path(sys.argv[1]) / "Build/Products"
+          for name in ("ProjectIRLTests","ProjectIRLUITests"):
+              bundles = list(build.rglob(name + ".xctest"))
+              valid = []
+              for bundle in bundles:
+                  plist = bundle / "Info.plist"
+                  if plist.is_file():
+                      executable = plistlib.loads(plist.read_bytes()).get("CFBundleExecutable","")
+                      if executable == name and (bundle / executable).is_file(): valid.append(bundle)
+              if not valid: raise SystemExit(f"Missing compiled {name} simulator bundle")
+              print(f"Compiled {name} for iPhone Simulator")
+          PYBUNDLES
       - name: Sign and verify the IRL archive with transient Apple profiles
         if: inputs.operation == 'sign-check' || inputs.operation == 'manual-release'
         shell: bash
@@ -1854,6 +1880,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/CollectorTurntableJourneyTests)
             export IRL_MOVIE_JOURNEY=1
           fi
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' && -f UITests/OnboardingFigureJourneyTests.swift ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/OnboardingFigureJourneyTests)
+            export IRL_ONBOARDING_FIGURE_TESTS=1
+          fi
           configuration=Debug
           if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
@@ -1913,6 +1943,7 @@ jobs:
               if os.environ.get("IRL_MOVIE_JOURNEY")=="1": expected.add("CollectorTurntableJourneyTests")
               if os.environ.get("IRL_COLLECTOR_POSTER")=="1": expected.add("CollectorPosterTests")
               if os.environ.get("IRL_POSTER_JOURNEY")=="1": expected.add("CollectorPosterJourneyTests")
+              if os.environ.get("IRL_ONBOARDING_FIGURE_TESTS")=="1": expected.add("OnboardingFigureJourneyTests")
               if os.environ.get("IRL_HERO_TESTS")=="1": expected.update({"CharacterHeroLayoutTests","CharacterHeroJourneyTests","StoreFeatureJourneyTests"})
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
@@ -2039,6 +2070,8 @@ jobs:
               elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
               elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable",)
               elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testCollectorGrowthAtTheSameAngleForBothForms"): allowed_labels=("FigureGrowthProgression",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testSecondFictionalPortraitAndSideProfileUseTheirOwnImageEvidence"): allowed_labels=("AvatarSecondPortrait",)
               elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
@@ -2081,7 +2114,7 @@ jobs:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait")
               labels+=tuple(label for label in extras if label in chosen)
           if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
