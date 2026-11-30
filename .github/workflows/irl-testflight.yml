@@ -450,6 +450,13 @@ jobs:
             const userFields={'fields[users]':'username,firstName,roles,allAppsVisible'};
             const users=await all('users',userFields);
             const emailOf=t=>norm(t.attributes.email);
+            async function confirmInternal(tester,label) {
+              const state=tester.attributes?.state||'UNKNOWN';
+              if (!['INVITED','ACCEPTED','INSTALLED'].includes(state)) {
+                await api('betaTesterInvitations',{},'POST',{type:'betaTesterInvitations',relationships:{app:{data:{type:'apps',id:e.APP_ID}},betaTester:{data:{type:'betaTesters',id:tester.id}}}});
+                console.log(label+'Apple accepted the targeted TestFlight email invitation.');
+              } else console.log(label+'internal tester status '+state+'.');
+            }
             let usedExternal=false;
             for (const [i,target] of targets.entries()) {
               const label='Recipient '+(i+1)+': ';
@@ -466,7 +473,7 @@ jobs:
               }
               const address=email || [...emails][0];
               const existing=(await members()).find(t=>emailOf(t)===address);
-              if (existing) { console.log(label+'already in IRL Internal.'); continue; }
+              if (existing) { await confirmInternal(existing,label); continue; }
               const teamUser=foundUsers.find(u=>norm(u.attributes.username)===address);
               const hasRole=teamUser?.attributes.roles?.some(role=>['ACCOUNT_HOLDER','ADMIN','APP_MANAGER','DEVELOPER','MARKETING'].includes(role));
               const appVisible=hasRole && (teamUser.attributes.allAppsVisible || (await all('users/'+teamUser.id+'/visibleApps',{'fields[apps]':'bundleId'})).some(app=>app.id===e.APP_ID));
@@ -487,9 +494,8 @@ jobs:
                 catch(err) { if (!err.message.includes('HTTP 409')) throw err; }
                 return await member();
               }
-              if (appVisible && await enroll(group.id)) {
-                console.log(label+'verified in IRL Internal.'); continue;
-              }
+              const internal=appVisible && await enroll(group.id);
+              if (internal) { await confirmInternal(internal,label); continue; }
               const extName='IRL 0.1.0 Build '+e.BUILD_NUMBER+' Invitations';
               let ext=(await all('apps/'+e.APP_ID+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds'})).find(g=>g.attributes.name===extName);
               if (!ext) ext=(await api('betaGroups',{},'POST',{type:'betaGroups',attributes:{name:extName,isInternalGroup:false,publicLinkEnabled:false,hasAccessToAllBuilds:false},relationships:{app:{data:{type:'apps',id:e.APP_ID}}}})).data;
@@ -507,15 +513,33 @@ jobs:
               usedExternal=true;
             }
             if (usedExternal) {
-              const path='builds/'+valid.id;
-              const detail=(await api(path+'/buildBetaDetail')).data;
+              const detail=(await api('builds/'+valid.id+'/buildBetaDetail')).data;
               const state=detail.attributes.externalBuildState;
               console.log('External build state: '+state+'; automatic notifications: '+detail.attributes.autoNotifyEnabled);
-              const review=(await api('apps/'+e.APP_ID+'/betaAppReviewDetail')).data.attributes;
-              const inputs=['contactFirstName','contactLastName','contactEmail','contactPhone'];
-              console.log('Missing review contact fields: '+(inputs.filter(k=>!review[k]).join(', ')||'none'));
-              const loc=await all('apps/'+e.APP_ID+'/betaAppLocalizations',{'fields[betaAppLocalizations]':'locale,description,feedbackEmail'});
-              console.log('Beta description and feedback email configured: '+loc.some(l=>l.attributes.description?.trim() && l.attributes.feedbackEmail?.trim()));
+              if (state==='READY_FOR_BETA_SUBMISSION') {
+                const review=(await api('apps/'+e.APP_ID+'/betaAppReviewDetail',{'fields[betaAppReviewDetails]':'contactFirstName,contactLastName,contactEmail,contactPhone,notes,demoAccountRequired'})).data;
+                const notes='IRL works offline and does not require an account. Create a character, open Training, log a set and finish a workout. The XP receipt, daily missions and Analytics update from the saved workout. Apple Health imports are optional and read-only.';
+                const attrs={demoAccountRequired:false};
+                if (!review.attributes.notes?.trim()) attrs.notes=notes;
+                if (review.attributes.demoAccountRequired!==false || attrs.notes)
+                  await api('betaAppReviewDetails/'+review.id,{},'PATCH',{type:'betaAppReviewDetails',id:review.id,attributes:attrs});
+                const locale=(await api('apps/'+e.APP_ID,{'fields[apps]':'primaryLocale'})).data.attributes.primaryLocale || 'en-AU';
+                const loc=(await all('apps/'+e.APP_ID+'/betaAppLocalizations',{'fields[betaAppLocalizations]':'locale,description,feedbackEmail'})).find(l=>l.attributes.locale===locale);
+                const description='Turn real workouts into character progression. Create a character, log sets, earn XP, complete daily missions and follow your training history. Please test your first workout, resuming a saved session and reviewing your weekly progress.';
+                if (!loc) await api('betaAppLocalizations',{},'POST',{type:'betaAppLocalizations',attributes:{locale,description},relationships:{app:{data:{type:'apps',id:e.APP_ID}}}});
+                else if (!loc.attributes.description?.trim()) await api('betaAppLocalizations/'+loc.id,{},'PATCH',{type:'betaAppLocalizations',id:loc.id,attributes:{description}});
+                console.log('External beta description and review instructions saved.');
+                const missing=['contactFirstName','contactLastName','contactEmail','contactPhone'].filter(k=>!review.attributes[k]);
+                console.log('Missing review contact fields: '+(missing.join(', ')||'none')+'. Feedback mailbox configured: '+Boolean(loc?.attributes.feedbackEmail?.trim()));
+                try {
+                  const sub=(await api('betaAppReviewSubmissions',{},'POST',{type:'betaAppReviewSubmissions',relationships:{build:{data:{type:'builds',id:valid.id}}}})).data;
+                  console.log('Apple accepted external review submission: '+sub.attributes.betaReviewState);
+                } catch(err) {
+                  const after=(await api('builds/'+valid.id+'/buildBetaDetail')).data.attributes.externalBuildState;
+                  if (!missing.length && loc?.attributes.feedbackEmail && after===state) throw err;
+                  console.log('External review submission response: '+err.message.replace(/for .+$/,'')+'; Apple state: '+after);
+                }
+              }
             }
             process.exit(0);
           }
