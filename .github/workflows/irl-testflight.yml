@@ -1709,6 +1709,14 @@ jobs:
               selection+=(-only-testing:ProjectIRLTests/CollectorKitSceneTests -only-testing:ProjectIRLUITests/KitCollectionJourneyTests)
               export IRL_KIT_TESTS=1
             fi
+            if [[ -f NativeTests/TrainingDraftPersistenceTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/TrainingDraftPersistenceTests)
+              export IRL_TRAINING_DRAFT_TESTS=1
+            fi
+            if [[ -f NativeTests/TrainingRoutinePersistenceTests.swift && -f UITests/TrainingRoutineBuilderJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/TrainingRoutinePersistenceTests -only-testing:ProjectIRLUITests/TrainingRoutineBuilderJourneyTests)
+              export IRL_ROUTINE_BUILDER_TESTS=1
+            fi
             if [[ -f UITests/MealCopyJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/MealCopyJourneyTests)
               export IRL_MEAL_COPY_TESTS=1
@@ -1727,9 +1735,17 @@ jobs:
             fi
           elif [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/ExperienceAuditTests)
+            if [[ -f NativeTests/LiftBoardOfflineTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/LiftBoardOfflineTests)
+              export IRL_LIFT_BOARD_TESTS=1
+            fi
           elif [[ "$IRL_TEST_MODE" == 'journal-test' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
+            if [[ -f NativeTests/SleepHealthMappingTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/SleepHealthMappingTests)
+              export IRL_SLEEP_MAPPING_TESTS=1
+            fi
           elif [[ "$IRL_TEST_MODE" == 'avatar-core' ]]; then
             selection+=(-only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests -only-testing:ProjectIRLTests/PhotoAvatarRenderTests)
           elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
@@ -1817,6 +1833,8 @@ jobs:
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
+              if os.environ.get("IRL_TRAINING_DRAFT_TESTS")=="1": expected.add("TrainingDraftPersistenceTests")
+              if os.environ.get("IRL_ROUTINE_BUILDER_TESTS")=="1": expected.update({"TrainingRoutinePersistenceTests","TrainingRoutineBuilderJourneyTests"})
               if os.environ.get("IRL_KIT_TESTS")=="1": expected.update({"CollectorKitSceneTests","KitCollectionJourneyTests"})
               if os.environ.get("IRL_MEAL_COPY_TESTS")=="1": expected.add("MealCopyJourneyTests")
               if os.environ.get("IRL_CALENDAR_TESTS")=="1": expected.add("CalendarJourneyTests")
@@ -1825,6 +1843,8 @@ jobs:
               if missing:=expected-suites: print("Missing passing training suites:",", ".join(sorted(missing))); sys.exit(1)
               if sum(counts.values())!=counts["Passed"]: sys.exit(1)
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
+          if os.environ.get("IRL_LIFT_BOARD_TESTS")=="1" and "LiftBoardOfflineTests" not in suites: sys.exit(1)
+          if os.environ.get("IRL_SLEEP_MAPPING_TESTS")=="1" and "SleepHealthMappingTests" not in suites: sys.exit(1)
           if os.environ.get("IRL_INCLUDE_ENERGY")=="1":
               expected={"EnergyDrinkJourneyTests","EnergyDrinkPersistenceTests"}
               missing=expected-suites
