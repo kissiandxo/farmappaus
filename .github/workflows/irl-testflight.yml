@@ -8,7 +8,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit, training-test, device-compile]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit, compact-audit, training-test, device-compile]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -44,10 +44,10 @@ env:
     gXhAeLF4pZVqh2iLYnxCNwFQmkXP3b8MmQI125LuSU2IaK8DFUCi079iTCzi/87+
     6hXDQSv1aLkdPo9JvympWx7hxRUuSxVbaMGPotAISnipAgMBAAE=
     -----END PUBLIC KEY-----
-  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","device-compile","experience-audit","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
+  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","device-compile","experience-audit","compact-audit","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'device-compile' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'device-compile' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -495,7 +495,8 @@ jobs:
           sources = [pathlib.Path("Core/FigureAssets") / name for name in ("CollectorHead.txpmesh","CollectorHands.json")]
           sources += [path for path in (pathlib.Path("Core/FigureAssets/CollectorBody.txpmesh"),
                                         pathlib.Path("Core/FoodAssets/USDAFoods.json"),
-                                        pathlib.Path("Core/FoodAssets/PackageLabels.fdc")) if path.is_file()]
+                                        pathlib.Path("Core/FoodAssets/PackageLabels.fdc"),
+                                        pathlib.Path("Core/FoodAssets/AustralianPackageLabels.tsv")) if path.is_file()]
           for source in sources:
               name = source.name
               candidates = [path for path in (app / name, app / source.parent.name / name) if path.is_file()]
@@ -1632,13 +1633,13 @@ jobs:
   
   simulator:
     needs: prepare
-    if: inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
-    timeout-minutes: ${{ contains(fromJSON('["avatar-test","training-test","experience-audit","journal-test"]'), inputs.operation) && 58 || 38 }}
+    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
+    timeout-minutes: ${{ contains(fromJSON('["avatar-test","training-test","experience-audit","compact-audit","journal-test"]'), inputs.operation) && 58 || 38 }}
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
@@ -1666,7 +1667,14 @@ jobs:
           mkdir -m 700 "$work"
           cd "$RUNNER_TEMP/irl-source"
           device="$(python3 - <<'PY'
-          import json, os, re, subprocess, sys
+          import json, os, pathlib, re, subprocess, sys
+          if os.environ["IRL_TEST_MODE"]=="compact-audit":
+              selected=json.loads(subprocess.check_output([sys.executable,"Scripts/hosted-qa/compact-simulator.py"]))
+              metadata={key:selected[key] for key in ("device","deviceType","runtime")}
+              (pathlib.Path(os.environ["RUNNER_TEMP"])/"irl-qa"/"runtime.json").write_text(json.dumps(metadata))
+              print(selected["device"]+" on iOS "+selected["version"],file=sys.stderr)
+              print(selected["udid"])
+              sys.exit(0)
           inventory=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","--json"]))
           choices=[]
           for key, devices in inventory["devices"].items():
@@ -1692,13 +1700,13 @@ jobs:
           print(udid)
           PY
           )"
-          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'training-test' ]]; then
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'compact-audit' ]]; then
             trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
           fi
           if [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
             export TEST_RUNNER_TRAIN4XP_ACTIVITY_FIXTURE=1
           fi
-          if [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
+          if [[ "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'compact-audit' ]]; then
             export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1
           fi
           xcodebuild -version
@@ -1789,8 +1797,15 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests)
               export IRL_CONVENIENCE_TESTS=1
             fi
+          elif [[ "$IRL_TEST_MODE" == 'compact-audit' ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourOnNarrowiPhone)
           elif [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/ExperienceAuditTests)
+            if [[ -f UITests/FirstHourJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtStandardWidth
+                          -only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtAccessibilitySize)
+              export IRL_FIRST_HOUR_TESTS=1
+            fi
             if [[ -f UITests/ReminderNavigationTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/ReminderNavigationTests)
               export IRL_REMINDER_TESTS=1
@@ -1893,7 +1908,7 @@ jobs:
             export IRL_ONBOARDING_FIGURE_TESTS=1
           fi
           configuration=Debug
-          if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
+          if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
@@ -1977,6 +1992,7 @@ jobs:
               if os.environ.get("IRL_CONVENIENCE_TESTS")=="1": expected.add("TrainingConvenienceJourneyTests")
               if missing:=expected-suites: print("Missing passing training suites:",", ".join(sorted(missing))); sys.exit(1)
               if sum(counts.values())!=counts["Passed"]+supported_skips: sys.exit(1)
+          if (sys.argv[2]=="compact-audit" or os.environ.get("IRL_FIRST_HOUR_TESTS")=="1") and ("FirstHourJourneyTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if sys.argv[2]=="journal-test":
               expected={"MealRecognitionTests"}
@@ -2035,13 +2051,18 @@ jobs:
           store=os.environ["CAPTURE_OPERATION"]=="store-test"
           journal=os.environ["CAPTURE_OPERATION"]=="journal-test"
           audit=os.environ["CAPTURE_OPERATION"]=="experience-audit"
+          compact=os.environ["CAPTURE_OPERATION"]=="compact-audit"
           training=os.environ["CAPTURE_OPERATION"]=="training-test"
           tabs=("Character","Training","Missions","Analytics","Profile")
           audit_standard=tuple("AuditStandard"+tab for tab in tabs); audit_large=tuple("AuditLarge"+tab for tab in tabs)
           labels=("StoreCharacter","StoreFemale","StoreMale","StoreTraining","StoreMacros") if store else ("Character","Training","Missions","Analytics","Profile")
           avatar=os.environ["CAPTURE_OPERATION"] in {"avatar-test","avatar-core"}
           if training: labels=("TrainingPreviousSet","TrainingPlateCalculator")
+          first_standard=tuple("FirstHourStandard"+tab for tab in tabs)
+          first_large=tuple("FirstHourLarge"+tab for tab in tabs)
+          first_narrow=tuple("FirstHourNarrow"+tab for tab in tabs)
           if audit: labels=audit_standard+audit_large
+          if compact: labels=first_narrow
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
           figure_labels=("FigureThreeQuarter","FigureFemale","FigureUnselected","StarterMale","StarterFemale","StarterLevelOne","StarterLevelThirty","FigureGrowthProgression")
@@ -2071,17 +2092,20 @@ jobs:
                   elif from_case("FocusSessionJourneyTests/testFocusTimerFromMissionBackgroundResumeAndExplicitCredit"): allowed_labels=("FocusTimerReady",)
                   elif from_case("MealCopyJourneyTests/testChoosePastMealAndReviewHalfPortionBeforeLogging"): allowed_labels=("RepeatMealPortion",)
                   else: continue
+              elif compact and from_case("FirstHourJourneyTests/testFirstHourOnNarrowiPhone"): allowed_labels=first_narrow
+              elif audit and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
+              elif audit and from_case("FirstHourJourneyTests/testFirstHourAtAccessibilitySize"): allowed_labels=first_large
               elif audit:
                   if from_case("ExperienceAuditTests/testFiveDestinationsAtStandardSize"): allowed_labels=audit_standard
                   elif from_case("ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize"): allowed_labels=audit_large
                   else: continue
-              elif from_case(test): allowed_labels=labels+figure_labels if avatar else labels
+              elif from_case(test): allowed_labels=labels+figure_labels+("AvatarFacePaint",) if avatar else labels
               elif avatar and from_case("CharacterHeroJourneyTests/testCollectorCardKeepsTheFullAthleteAndWorkoutActionOnScreen"): allowed_labels=("CollectorDashboard",)
               elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
               elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable",)
               elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview",)
               elif avatar and from_case("PhotoAvatarRenderTests/testCollectorGrowthAtTheSameAngleForBothForms"): allowed_labels=("FigureGrowthProgression",)
-              elif avatar and from_case("PhotoAvatarRenderTests/testSecondFictionalPortraitAndSideProfileUseTheirOwnImageEvidence"): allowed_labels=("AvatarSecondPortrait",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testSecondFictionalPortraitAndSideProfileUseTheirOwnImageEvidence"): allowed_labels=("AvatarSecondPortrait","AvatarSecondPaint")
               elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
@@ -2119,14 +2143,15 @@ jobs:
                   if label in chosen: raise SystemExit("Ambiguous screen capture for "+label)
                   chosen[label]=src
           missing=[label for label in labels if label not in chosen]
-          if missing and not (avatar and "PhotoPickerProbe" in chosen or (audit or training) and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
+          if missing and not (avatar and "PhotoPickerProbe" in chosen or (audit or compact or training or avatar or journal) and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
               raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
           if missing:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint")
               labels+=tuple(label for label in extras if label in chosen)
+          if audit: labels+=tuple(label for label in first_standard+first_large if label in chosen)
           if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
