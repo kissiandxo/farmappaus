@@ -295,6 +295,7 @@ jobs:
         if: ${{ !contains(fromJSON('["simulator","store-test","store-journey","store-dashboard","avatar-test","avatar-core","avatar-probe","journal-test","training-test","experience-audit","action-check","compact-audit","privacy-test"]'), inputs.operation) }}
         env:
           IRL_OPERATION: ${{ inputs.operation }}
+          EXPECTED_RELEASE_BUILD: ${{ inputs.existing_build }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
@@ -344,6 +345,8 @@ jobs:
           const {data:apps} = await api('apps', null, {'filter[bundleId]':bundle,'fields[apps]':'bundleId'});
           const record = apps.find(a=>a.attributes.bundleId===bundle);
           if (!record) console.log('No accessible IRL app record for ' + bundle);
+          const expected=process.env.IRL_OPERATION==='manual-release' && process.env.EXPECTED_RELEASE_BUILD;
+          if (expected && (!record || !/^[1-9][0-9]{0,3}$/.test(expected))) throw Error('Could not confirm the requested Train4XP release build.');
           await identifier(bundle, 'Project IRL', ['HEALTHKIT']);
           await identifier(bundle+'.widgets', 'Project IRL Widgets', []);
           if (!record) {
@@ -366,6 +369,7 @@ jobs:
             if (page.links?.next && !cursor) throw Error('Review Apple build pagination before release.');
           } while (cursor);
           if (!Number.isInteger(number) || number < 1 || number > 9999) throw Error('Review the existing build numbering before upload.');
+          if (expected && String(number)!==expected) throw Error('The requested Train4XP build is no longer the next build. Inspect Apple before dispatching again.');
           appendFileSync(process.env.GITHUB_OUTPUT,'app='+record.id+'\nnumber='+number+'\n');
           console.log('App record verified. Release '+version+' ('+number+').');
           }
