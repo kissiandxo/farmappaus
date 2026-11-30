@@ -698,6 +698,35 @@ jobs:
           } catch { /* Build and notes are already verified. */ }
           JS
 
+  store-submit:
+    needs: prepare
+    if: inputs.operation == 'store-submit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      IRL_COMMIT: dab8ecc2461e864d4ec8462c2912f6f30208fa58
+      IRL_TREE: d814957ebae166f107b6a980536629a3a1ed96bd
+    steps:
+      - *irl_verified_source
+      - name: Validate the reviewed App Store screenshots
+        run: python3 "$RUNNER_TEMP/irl-source/Release/StoreScreens/verify-screens.py"
+      - name: Submit the exact Train4XP version and confirm the public review state
+        env:
+          APP_ID: ${{ needs.prepare.outputs.app }}
+          BUILD_NUMBER: ${{ inputs.existing_build }}
+          IRL_SUPPORT_URL: https://kissiandxo.github.io/train4xp-support/support.html
+          IRL_PRIVACY_URL: https://kissiandxo.github.io/train4xp-support/privacy.html
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/irl-source"
+          node Scripts/store-release/submit.mjs
+      - name: Clean private store materials
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/irl-source"
+
   store-prerequisites:
     needs: prepare
     if: inputs.operation == 'store-prerequisites'
@@ -1092,7 +1121,7 @@ jobs:
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
           elif [[ "$IRL_TEST_MODE" == 'store-test' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/StoreFeatureJourneyTests -only-testing:ProjectIRLUITests/ReminderNavigationTests)
-            selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests -only-testing:ProjectIRLTests/TrackingNotificationTests)
+            selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests -only-testing:ProjectIRLTests/TrackingNotificationTests -only-testing:ProjectIRLTests/CharacterSceneTests)
           elif [[ "$IRL_TEST_MODE" == 'check-dashboard' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testDashboardAccessibilityAudit)
             selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testOptionalHealthAndFiveDestinations)
@@ -1101,7 +1130,9 @@ jobs:
             # simulator returned an empty local storefront with the identical catalog.
             selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
-          xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration Debug \
+          configuration=Debug
+          if [[ "$IRL_TEST_MODE" == 'store-test' ]]; then configuration=Release; fi
+          xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
             -resultBundlePath "$work/tests.xcresult" ${selection[@]+"${selection[@]}"} test > "$work/native.log" 2>&1 && native=0 || native=$?
