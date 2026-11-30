@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, external-review, store-status, store-prerequisites, store-submit]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, external-review, store-status, store-prerequisites, store-submit, store-test]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -32,7 +32,7 @@ permissions: {}
 env:
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -1035,7 +1035,7 @@ jobs:
 
   simulator:
     needs: prepare
-    if: inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
@@ -1072,15 +1072,16 @@ jobs:
               if version < (17,) or (os.environ["IRL_QA_LANE"]=="storekit262" and version[:2]!=(26,2)): continue
               for d in devices:
                   if d.get("isAvailable") and d["name"].startswith("iPhone"):
-                      choices.append((d["state"]=="Booted",version,d["name"],d["udid"]))
+                      choices.append((version,d["name"] in {"iPhone 17 Pro","iPhone 16 Pro","iPhone 17"},d["state"]=="Booted",d["name"],d["udid"]))
           if not choices: raise SystemExit("No available iOS 17+ iPhone simulator")
-          _,version,model,udid=max(choices)
+          version,_,_,model,udid=max(choices)
           print(model+" on iOS "+'.'.join(map(str,version)),file=sys.stderr)
           print(udid)
           PY
           )"
           xcodebuild -version
           xcrun simctl bootstatus "$device" -b > "$work/boot.log" 2>&1
+          xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 >/dev/null 2>&1 || true
           domain=0
           if [[ "$IRL_QA_LANE" == current && "$IRL_TEST_MODE" == simulator ]]; then
             swift test > "$work/domain.log" 2>&1 || domain=$?
@@ -1089,6 +1090,9 @@ jobs:
           selection=()
           if [[ "$IRL_QA_LANE" == storekit262 ]]; then
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
+          elif [[ "$IRL_TEST_MODE" == 'store-test' ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/StoreFeatureJourneyTests -only-testing:ProjectIRLUITests/ReminderNavigationTests)
+            selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests -only-testing:ProjectIRLTests/TrackingNotificationTests)
           elif [[ "$IRL_TEST_MODE" == 'check-dashboard' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testDashboardAccessibilityAudit)
             selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testOptionalHealthAndFiveDestinations)
@@ -1130,6 +1134,9 @@ jobs:
           print("XCTest case counts:",dict(counts))
           PY
           fi
+          if [[ "$native" != 0 ]]; then
+            grep -E 'error:|XCTAssert|XCTUnwrap|Failed to|failed -' "$work"/native.log 2>/dev/null | cut -c1-500 | tail -38 || true
+          fi
           [[ "$domain" == 0 && "$native" == 0 ]]
       - name: Select and encrypt the five principal screen captures
         id: capture
@@ -1137,6 +1144,7 @@ jobs:
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
+          CAPTURE_OPERATION: ${{ inputs.operation }}
         run: |
           set -eu
           umask 077
@@ -1148,13 +1156,15 @@ jobs:
           python3 - "$work" <<'PY'
           import hashlib, hmac, io, json, os, pathlib, re, secrets, struct, subprocess, sys, tarfile, urllib.parse
           w=pathlib.Path(sys.argv[1]); exports=w/"attachments"; screens=w/"screens"
-          labels=("Character","Training","Missions","Analytics","Profile")
+          store=os.environ["CAPTURE_OPERATION"]=="store-test"
+          labels=("StoreCharacter","StoreFemale","StoreMale","StoreTraining","StoreMacros") if store else ("Character","Training","Missions","Analytics","Profile")
           groups=json.loads((exports/"manifest.json").read_text())
           if not isinstance(groups,list): raise SystemExit("Unsupported attachment manifest format")
           chosen={}
           for group in groups:
               ids=[str(group.get(k,"")) for k in ("testIdentifier","testIdentifierURL")]
-              if not any(re.search(r"(?:^|/)CharacterJourneyTests/testOptionalHealthAndFiveDestinations(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids): continue
+              test="StoreFeatureJourneyTests/testCaptureReleaseFeatures" if store else "CharacterJourneyTests/testOptionalHealthAndFiveDestinations"
+              if not any(re.search(r"(?:^|/)"+test+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids): continue
               for att in group.get("attachments",[]):
                   if att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot"): continue
                   name=str(att.get("suggestedHumanReadableName",""))
@@ -1212,6 +1222,7 @@ jobs:
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
+          CAPTURE_OPERATION: ${{ inputs.operation }}
         run: |
           set -eu
           umask 077
