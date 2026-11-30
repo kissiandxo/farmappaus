@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, external-review, store-status, store-prerequisites, store-submit, store-test]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-test]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -32,7 +32,7 @@ permissions: {}
 env:
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -130,8 +130,8 @@ jobs:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: e541f55487ae61671703178bf2bca8fbbd10a2e1
-      IRL_TREE: d694de36e4dc943113fac87b1b5748cf998c0593
+      IRL_COMMIT: 157ec794815ee38532dae5fc52c3d2941853a6be
+      IRL_TREE: d2c2e20ad67e75ab4e9acda67f804ee4e4255bfa
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -720,20 +720,22 @@ jobs:
 
   store-submit:
     needs: prepare
-    if: inputs.operation == 'store-submit'
+    if: inputs.operation == 'store-submit' || inputs.operation == 'store-metadata'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      IRL_COMMIT: e541f55487ae61671703178bf2bca8fbbd10a2e1
-      IRL_TREE: d694de36e4dc943113fac87b1b5748cf998c0593
+      IRL_COMMIT: 157ec794815ee38532dae5fc52c3d2941853a6be
+      IRL_TREE: d2c2e20ad67e75ab4e9acda67f804ee4e4255bfa
     steps:
       - *irl_verified_source
       - name: Validate the reviewed App Store screenshots
+        if: inputs.operation == 'store-submit'
         run: python3 "$RUNNER_TEMP/irl-source/Release/StoreScreens/verify-screens.py"
       - name: Submit the exact Train4XP version and confirm the public review state
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
           BUILD_NUMBER: ${{ inputs.existing_build }}
+          STORE_METADATA_ONLY: ${{ inputs.operation == 'store-metadata' }}
           IRL_SUPPORT_URL: https://kissiandxo.github.io/train4xp-support/support.html
           IRL_PRIVACY_URL: https://kissiandxo.github.io/train4xp-support/privacy.html
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -1094,8 +1096,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: e541f55487ae61671703178bf2bca8fbbd10a2e1
-      IRL_TREE: d694de36e4dc943113fac87b1b5748cf998c0593
+      IRL_COMMIT: 157ec794815ee38532dae5fc52c3d2941853a6be
+      IRL_TREE: d2c2e20ad67e75ab4e9acda67f804ee4e4255bfa
     steps:
       - *irl_xcode
       - *irl_verified_source
