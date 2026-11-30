@@ -2257,6 +2257,8 @@ jobs:
             export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1
             selection+=(
               -only-testing:ProjectIRLTests/CardioWorkoutDistanceNativeTests/testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance
+              -only-testing:ProjectIRLTests/TrainingDraftPersistenceTests/testActualTestFlight7SplitRowsKeepPrivateJournalAndPendingSetAcrossUpgrade
+              -only-testing:ProjectIRLTests/HealthForegroundRefreshTests/testOnboardingStepImportAppearsOnTheFirstMissionAndAStaleManualImportCannotReadForTheNextCharacter
               -only-testing:ProjectIRLTests/ProgressPhotoTests/testChangingTheComparedCopyImmediatelyWithholdsThePreviousImageAndItsErrors
               -only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests/testRemovingTheSetThatStartedRestAlsoClearsTheActiveCountdown
               -only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests/testWorkingSetCanBeUncheckedAndCompletedWithoutLosingItsLoadOrDoubleCredit
@@ -2579,7 +2581,7 @@ jobs:
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="candidate":
-              expected_methods={"testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance","testChangingTheComparedCopyImmediatelyWithholdsThePreviousImageAndItsErrors","testRemovingTheSetThatStartedRestAlsoClearsTheActiveCountdown","testWorkingSetCanBeUncheckedAndCompletedWithoutLosingItsLoadOrDoubleCredit","testWatchRunOpensFromItsDayAndReturnsToTheSameSavedCardioSession","testAnOlderHTTP200CannotRepublishAWithdrawnLiftFromAnotherReader","testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport","testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail","testLargeAnalyticsControlsCanSelectAMetricAndDateWindow","testWaterLevelUpOpensTheNewEditionAndItsActualReceipt","testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos","testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"}
+              expected_methods={"testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance","testActualTestFlight7SplitRowsKeepPrivateJournalAndPendingSetAcrossUpgrade","testOnboardingStepImportAppearsOnTheFirstMissionAndAStaleManualImportCannotReadForTheNextCharacter","testChangingTheComparedCopyImmediatelyWithholdsThePreviousImageAndItsErrors","testRemovingTheSetThatStartedRestAlsoClearsTheActiveCountdown","testWorkingSetCanBeUncheckedAndCompletedWithoutLosingItsLoadOrDoubleCredit","testWatchRunOpensFromItsDayAndReturnsToTheSameSavedCardioSession","testAnOlderHTTP200CannotRepublishAWithdrawnLiftFromAnotherReader","testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport","testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail","testLargeAnalyticsControlsCanSelectAMetricAndDateWindow","testWaterLevelUpOpensTheNewEditionAndItsActualReceipt","testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos","testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"}
               if expected_methods!=passed_methods or sum(counts.values())!=counts["Passed"] or counts["Passed"]!=len(expected_methods): sys.exit(1)
           elif sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="notifications":
               if counts["Passed"]!=1 or sum(counts.values())!=1 or suites!={"ReminderDeliveryJourneyTests"}: sys.exit(1)
