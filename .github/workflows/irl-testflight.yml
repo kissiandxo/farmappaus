@@ -285,7 +285,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      IRL_COMMIT: 5906cf42e64f3d16a4024f381de44f18737a37c2
+      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
     outputs:
       app: ${{ steps.apple.outputs.app }}
       number: ${{ steps.apple.outputs.number }}
@@ -423,8 +423,8 @@ jobs:
       group: ${{ (inputs.operation == 'device-compile' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 5906cf42e64f3d16a4024f381de44f18737a37c2
-      IRL_TREE: c9e790d23d68b4bcb9686a20369f22871dcbacc4
+      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
+      IRL_TREE: 67221a96144809887f0f7cd488dd17ef2d3dd844
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -1307,8 +1307,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      IRL_COMMIT: 5906cf42e64f3d16a4024f381de44f18737a37c2
-      IRL_TREE: c9e790d23d68b4bcb9686a20369f22871dcbacc4
+      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
+      IRL_TREE: 67221a96144809887f0f7cd488dd17ef2d3dd844
     steps:
       - *irl_verified_source
       - name: Validate the reviewed App Store screenshots
@@ -1689,8 +1689,8 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     env:
-      IRL_COMMIT: 5906cf42e64f3d16a4024f381de44f18737a37c2
-      IRL_TREE: c9e790d23d68b4bcb9686a20369f22871dcbacc4
+      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
+      IRL_TREE: 67221a96144809887f0f7cd488dd17ef2d3dd844
     steps:
       - *irl_xcode
       - *irl_verified_source
@@ -1757,8 +1757,8 @@ jobs:
       IRL_ACTION_SCOPE: ${{ inputs.action_scope || 'first-hour' }}
       IRL_JOURNAL_SCOPE: ${{ inputs.journal_scope || 'full' }}
       IRL_AVATAR_SCOPE: ${{ inputs.avatar_scope || 'full' }}
-      IRL_COMMIT: 5906cf42e64f3d16a4024f381de44f18737a37c2
-      IRL_TREE: c9e790d23d68b4bcb9686a20369f22871dcbacc4
+      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
+      IRL_TREE: 67221a96144809887f0f7cd488dd17ef2d3dd844
     steps:
       - *irl_xcode
       - name: Fetch the sealed archive from this hosted Mac run
