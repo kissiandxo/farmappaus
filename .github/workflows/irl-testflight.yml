@@ -441,7 +441,23 @@ jobs:
             }
             if (e.INSPECT_ONLY==='true') {
               if (item && state==='VALID') {
-                const appGroups = await api('apps/'+e.APP_ID+'/betaGroups', {'fields[betaGroups]':'isInternalGroup',limit:'200'});
+                const appGroups = await api('apps/'+e.APP_ID+'/betaGroups', {'fields[betaGroups]':'isInternalGroup,publicLinkEnabled',limit:'200'});
+                if(appGroups.links?.next) throw Error('Additional beta group pages require inspection.');
+                const enabled=appGroups.data.filter(g=>!g.attributes.isInternalGroup && g.attributes.publicLinkEnabled===true);
+                let linked=0;
+                for(const group of enabled) {
+                  let cursor; const seen=new Set();
+                  do {
+                    const page=await api('betaGroups/'+group.id+'/builds',{'fields[builds]':'version',limit:'200',...(cursor?{cursor}:{})});
+                    if(page.data.some(b=>b.id===item.id)) { linked++; break; }
+                    cursor=page.links?.next && new URL(page.links.next).searchParams.get('cursor');
+                    if(page.links?.next && (!cursor || seen.has(cursor))) throw Error('Incomplete beta group build lookup.');
+                    seen.add(cursor);
+                  } while(cursor);
+                }
+                console.log('Enabled external public TestFlight groups on this app: '+enabled.length+'. Enabled public groups assigned to the exact build: '+linked+'.');
+                const detail=(await api('builds/'+item.id+'/buildBetaDetail')).data.attributes;
+                console.log('Current external TestFlight build state: '+detail.externalBuildState+'. Automatic notification: '+detail.autoNotifyEnabled+'.');
                 const internal = appGroups.data.filter(group=>group.attributes.isInternalGroup === true);
                 console.log('Internal groups on IRL app: '+internal.length);
                 let assigned = 0;
