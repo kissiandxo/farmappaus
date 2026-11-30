@@ -1889,6 +1889,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourOnNarrowiPhone)
           elif [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/ExperienceAuditTests)
+            if [[ -f NativeTests/CharacterSessionPrivacyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/CharacterSessionPrivacyTests)
+              export IRL_CHARACTER_SESSION_PRIVACY=1
+            fi
             if [[ -f UITests/FirstHourJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtStandardWidth
                           -only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtAccessibilitySize)
@@ -2146,6 +2150,7 @@ jobs:
               if os.environ.get("IRL_PHOTO_FOOD_TESTS")=="1": expected.update({"FoodPhotoJournalTests","FoodPhotoJourneyTests"})
               if expected-suites or sum(counts.values())!=counts["Passed"]: sys.exit(1)
           if os.environ.get("IRL_REMINDER_TESTS")=="1" and {"ReminderNavigationTests","TrackingNotificationTests"}-suites: sys.exit(1)
+          if os.environ.get("IRL_CHARACTER_SESSION_PRIVACY")=="1" and "CharacterSessionPrivacyTests" not in suites: sys.exit(1)
           if os.environ.get("IRL_LIFT_BOARD_TESTS")=="1" and "LiftBoardOfflineTests" not in suites: sys.exit(1)
           if os.environ.get("IRL_SLEEP_MAPPING_TESTS")=="1" and "SleepHealthMappingTests" not in suites: sys.exit(1)
           if os.environ.get("IRL_INCLUDE_ENERGY")=="1":
@@ -2238,6 +2243,7 @@ jobs:
               if training:
                   if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
                   elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
+                  elif from_case("WorkoutXPJourneyTests/testReusedCreditGetsTheJokeAndRepairKeepsAnIdenticalGenuineSet"): allowed_labels=("DuplicateSetReview",)
                   elif from_case("RoutineFileJourneyTests/testRangeOfOneRoutineCanBePreviewedBeforeOpeningAndCancellingSystemShare"): allowed_labels=("RoutineFilePreview",)
                   elif from_case("RoutineFileJourneyTests/testSaveOneRoutineToFilesPickItBackAndAddThePreviewAsAnEditableTemplate"): allowed_labels=("RoutineImportPreview",)
                   elif from_case("LiftReviewHistoryJourneyTests/testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail"): allowed_labels=("PrivateLiftReviewHistory",)
@@ -2316,6 +2322,7 @@ jobs:
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
           if training: labels+=tuple(label for label in ("RoutineFilePreview","RoutineImportPreview") if label in chosen)
+          if training and "DuplicateSetReview" in chosen: labels=labels+("DuplicateSetReview",)
           if training and "PrivateLiftReviewHistory" in chosen: labels=labels+("PrivateLiftReviewHistory",)
           if training and "TrainingStrengthInspection" in chosen: labels=labels+("TrainingStrengthInspection",)
           if training and "WorkoutSpreadsheetPreview" in chosen: labels=labels+("WorkoutSpreadsheetPreview",)
