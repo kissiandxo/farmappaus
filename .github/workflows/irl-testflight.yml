@@ -913,8 +913,13 @@ jobs:
               return rows;
             };
             async function resolveSharedTester(target) {
-              if (targets.length !== 1 || e.IRL_MARKETING_VERSION !== '1.0' || e.BUILD_NUMBER !== '2' || target.email)
-                throw Error('Shared tester verification requires a single private name and the designated build.');
+              const finalCheck=target.confirmAcrossApps===true;
+              const scopeOK=finalCheck
+                ? Number.isInteger(Number(e.BUILD_NUMBER)) && Number(e.BUILD_NUMBER)>=6
+                  && targets.filter(t=>t.confirmAcrossApps===true).length===1 && targets.length>1
+                : targets.length===1 && e.BUILD_NUMBER==='2';
+              if (!scopeOK || e.IRL_MARKETING_VERSION !== '1.0' || target.email)
+                throw Error('Shared tester verification requires the approved beta train and one private reference name.');
               const fold = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu,'').trim().toLowerCase();
               const words = str => fold(str).split(/[^\p{L}]+/u).filter(Boolean);
               const sought = fold(target.firstName);
@@ -946,6 +951,22 @@ jobs:
                   const key=email||other||('anonymous:'+l.id);
                   const list=shared.get(key)||[]; list.push(l.attributes,r.attributes); shared.set(key,list);
                 }
+              }
+              if (finalCheck) {
+                // A shared ID/email plus an exact Apple-provided given name is required.
+                // Account handles, prefixes, anonymous public-link records and surnames never resolve this request.
+                const confirmed=[];
+                for (const [address,attrs] of shared) {
+                  const names=[...new Set(attrs.map(a=>fold(a.firstName)).filter(Boolean))];
+                  if (names.includes(sought)) confirmed.push({address,names});
+                }
+                if (confirmed.length===1 && confirmed[0].names.length===1
+                    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(confirmed[0].address)) {
+                  console.log('Private reference identity uniquely confirmed from both complete Apple app and group rosters.');
+                  return confirmed[0].address;
+                }
+                console.log('No single address with an exact shared Apple given name. No invitation for that reference.');
+                return null;
               }
               const strong=[], weak=[];
               for(const [address, attrs] of shared) {
@@ -995,6 +1016,12 @@ jobs:
                 console.log('Encrypted private reference report '+[wrapped,iv,cipher.getAuthTag(),ct].map(b=>b.toString('base64')).join('.'));
               }
               throw Error('Reference roster verification requires clarification. Strong matches '+strong.length+', other potential matches '+weak.length+', shared accounts '+shared.size+'.');
+            }
+            for (let i=targets.length-1;i>=0;i--) {
+              if (targets[i].confirmAcrossApps!==true) continue;
+              const address=await resolveSharedTester(targets[i]);
+              if (address) targets[i]={email:address,referenceMatched:true};
+              else targets.splice(i,1);
             }
             if (targets.some(t=>t.sharedReferenceApps)) {
               if (targets.length!==1 || !targets[0].sharedReferenceApps) throw Error('Invalid mixed tester request.');
@@ -1060,6 +1087,10 @@ jobs:
               }
               const address=email || [...emails][0];
               const existing=(await members()).find(t=>emailOf(t)===address);
+              if (existing && target.referenceMatched) {
+                console.log(label+'previous internal membership verified; existing invitation retained.');
+                continue;
+              }
               if (existing && (!target.sharedReferenceApps || internalHasBuild)) { await confirmInternal(existing,label); continue; }
               const teamUser=foundUsers.find(u=>norm(u.attributes.username)===address);
               const hasRole=teamUser?.attributes.roles?.some(role=>['ACCOUNT_HOLDER','ADMIN','APP_MANAGER','DEVELOPER','MARKETING'].includes(role));
