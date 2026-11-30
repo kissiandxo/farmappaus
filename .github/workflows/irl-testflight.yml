@@ -489,6 +489,19 @@ jobs:
           widget="$app/PlugIns/IRLWidgets.appex"
           test -x "$app/ProjectIRL"
           test -x "$widget/IRLWidgets"
+          python3 - "$app" <<'PYFIGURE'
+          import hashlib, pathlib, sys
+          app = pathlib.Path(sys.argv[1])
+          for name in ("CollectorHead.txpmesh", "CollectorHands.json"):
+              source = pathlib.Path("Core/FigureAssets") / name
+              candidates = [path for path in (app / name, app / "FigureAssets" / name) if path.is_file()]
+              if len(candidates) != 1 or not source.is_file():
+                  raise SystemExit(f"Missing or ambiguous production figure resource: {name}")
+              expected = hashlib.sha256(source.read_bytes()).digest()
+              if hashlib.sha256(candidates[0].read_bytes()).digest() != expected:
+                  raise SystemExit(f"Production figure resource differs from the approved input: {name}")
+              print(f"Verified {name} ({source.stat().st_size} bytes) in iPhone archive")
+          PYFIGURE
           [[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == au.kissiandxo.projectirl ]]
           [[ "$(plutil -extract CFBundleIdentifier raw "$widget/Info.plist")" == au.kissiandxo.projectirl.widgets ]]
           [[ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" == false ]]
