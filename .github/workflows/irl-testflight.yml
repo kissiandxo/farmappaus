@@ -8,7 +8,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-assets, store-inspect-media, store-test, store-journey]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -46,7 +46,7 @@ env:
     -----END PUBLIC KEY-----
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'store-test' || inputs.operation == 'store-journey') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'store-test' || (inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard')) && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -1440,7 +1440,7 @@ jobs:
 
   simulator:
     needs: prepare
-    if: inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
@@ -1498,6 +1498,8 @@ jobs:
           elif [[ "$IRL_TEST_MODE" == 'store-test' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/StoreFeatureJourneyTests -only-testing:ProjectIRLUITests/ReminderNavigationTests -only-testing:ProjectIRLUITests/WorkoutXPJourneyTests)
             selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests -only-testing:ProjectIRLTests/TrackingNotificationTests -only-testing:ProjectIRLTests/CharacterSceneTests)
+          elif [[ "$IRL_TEST_MODE" == 'store-dashboard' ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testDashboardAccessibilityAudit)
           elif [[ "$IRL_TEST_MODE" == 'store-journey' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/WorkoutXPJourneyTests -only-testing:ProjectIRLUITests/CharacterJourneyTests/testDashboardAccessibilityAudit)
           elif [[ "$IRL_TEST_MODE" == 'check-dashboard' ]]; then
@@ -1509,7 +1511,7 @@ jobs:
             selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
           configuration=Debug
-          if [[ "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' ]]; then configuration=Release; fi
+          if [[ "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
@@ -1549,7 +1551,7 @@ jobs:
           [[ "$domain" == 0 && "$native" == 0 ]]
       - name: Select and encrypt the five principal screen captures
         id: capture
-        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && steps.native.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && steps.native.outcome != 'skipped' }}
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
@@ -1638,6 +1640,10 @@ jobs:
           test -n "$IRL_QA_PUBLIC_KEY" || { echo "Missing QA recipient."; exit 1; }
           work="$RUNNER_TEMP/irl-qa"
           test -d "$work" || { echo "No simulator QA workspace."; exit 1; }
+          if [[ ! -f "$work/attachments/manifest.json" && -d "$work/tests.xcresult" ]]; then
+            mkdir -p "$work/attachments"
+            xcrun xcresulttool export attachments --path "$work/tests.xcresult" --output-path "$work/attachments" > "$work/export.log" 2>&1
+          fi
           python3 - "$work" <<'PY_DIAGNOSTIC'
           import collections
           import hashlib
