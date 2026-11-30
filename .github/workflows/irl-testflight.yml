@@ -8,7 +8,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit, training-test]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit, training-test, device-compile]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -44,10 +44,10 @@ env:
     gXhAeLF4pZVqh2iLYnxCNwFQmkXP3b8MmQI125LuSU2IaK8DFUCi079iTCzi/87+
     6hXDQSv1aLkdPo9JvympWx7hxRUuSxVbaMGPotAISnipAgMBAAE=
     -----END PUBLIC KEY-----
-  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","experience-audit","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
+  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","device-compile","experience-audit","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'device-compile' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -385,11 +385,11 @@ jobs:
 
   build:
     needs: prepare
-    if: inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'device-compile' || inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     runs-on: xcode-27
     timeout-minutes: 60
     concurrency:
-      group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
+      group: ${{ (inputs.operation == 'device-compile' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
       IRL_COMMIT: faab8330db139fe2d23d435e750ede9e6b570a15
@@ -1684,6 +1684,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
           elif [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
             selection+=(-only-testing:ProjectIRLTests/WorkoutLiveActivityTests -only-testing:ProjectIRLUITests/WorkoutLiveRouteJourneyTests)
+            if [[ -f UITests/CalendarJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/CalendarJourneyTests)
+              export IRL_CALENDAR_TESTS=1
+            fi
             if [[ -f UITests/RoutineJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/RoutineJourneyTests)
               export IRL_ROUTINE_TESTS=1
@@ -1771,6 +1775,7 @@ jobs:
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
+              if os.environ.get("IRL_CALENDAR_TESTS")=="1": expected.add("CalendarJourneyTests")
               if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
               if os.environ.get("IRL_CONVENIENCE_TESTS")=="1": expected.add("TrainingConvenienceJourneyTests")
               if missing:=expected-suites: print("Missing passing training suites:",", ".join(sorted(missing))); sys.exit(1)
