@@ -1721,6 +1721,268 @@ jobs:
           name: irl-sign-source-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/signing-source
       - *irl_verified_source
+      - name: Prepare the authenticated native screen export
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          cat > "$RUNNER_TEMP/irl-encrypt-screens.sh" <<'IRL_TRUSTED_EXPORT'
+          set -eu
+          umask 077
+          work="$RUNNER_TEMP/${IRL_CAPTURE_DIRECTORY:-irl-qa}"
+          test -d "$work/tests.xcresult" || { echo "No simulator result bundle to inspect."; exit 1; }
+          test -n "$IRL_QA_PUBLIC_KEY" || { echo "Set the IRL_QA_PUBLIC_KEY repository variable."; exit 1; }
+          mkdir -m 700 "$work/attachments" "$work/screens"
+          xcrun xcresulttool export attachments --path "$work/tests.xcresult" --output-path "$work/attachments" > "$work/export.log" 2>&1
+          python3 - "$work" <<'PY'
+          import hashlib, hmac, io, json, os, pathlib, re, secrets, struct, subprocess, sys, tarfile, urllib.parse
+          w=pathlib.Path(sys.argv[1]); exports=w/"attachments"; screens=w/"screens"
+          store=os.environ["CAPTURE_OPERATION"]=="store-test"
+          journal=os.environ["CAPTURE_OPERATION"]=="journal-test"
+          audit=os.environ["CAPTURE_OPERATION"]=="experience-audit"
+          compact=os.environ["CAPTURE_OPERATION"]=="compact-audit"
+          training=os.environ["CAPTURE_OPERATION"]=="training-test"
+          tabs=("Character","Training","Missions","Analytics","Profile")
+          audit_standard=tuple("AuditStandard"+tab for tab in tabs); audit_large=tuple("AuditLarge"+tab for tab in tabs)
+          labels=("StoreCharacter","StoreFemale","StoreMale","StoreTraining","StoreMacros") if store else ("Character","Training","Missions","Analytics","Profile")
+          avatar=os.environ["CAPTURE_OPERATION"] in {"avatar-test","avatar-core"}
+          if training: labels=("TrainingPreviousSet","TrainingPlateCalculator")
+          first_standard=tuple("FirstHourStandard"+tab for tab in tabs)
+          first_large=tuple("FirstHourLarge"+tab for tab in tabs)
+          first_narrow=tuple("FirstHourNarrow"+tab for tab in tabs)
+          if audit: labels=audit_standard+audit_large
+          if compact: labels=first_narrow
+          if journal: labels=("EnergyDrinkLog",)
+          if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
+          figure_labels=("FigureThreeQuarter","FigureFemale","FigureUnselected","StarterMale","StarterFemale","StarterLevelOne","StarterLevelThirty","FigureGrowthProgression")
+          groups=json.loads((exports/"manifest.json").read_text())
+          if not isinstance(groups,list): raise SystemExit("Unsupported attachment manifest format")
+          chosen={}
+          for group in groups:
+              ids=[str(group.get(k,"")) for k in ("testIdentifier","testIdentifierURL")]
+              test="StoreFeatureJourneyTests/testCaptureReleaseFeatures" if store else "CharacterJourneyTests/testOptionalHealthAndFiveDestinations"
+              if avatar: test="PhotoAvatarRenderTests/testRenderCharacterTurntable"
+              if journal: test="EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"
+              def from_case(case):
+                  return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
+              if journal and from_case("FoodPhotoJournalTests/testBundledOnDeviceModelDistinguishesASecondFruitFromAYellowNonfoodObject"):
+                  for att in group.get("attachments",[]):
+                      label=str(att.get("suggestedHumanReadableName","")); filename=str(att.get("exportedFileName",""))
+                      if not re.fullmatch(r"FoodObjectProof(?:[_. -].*)?",label) or not filename or pathlib.Path(filename).name!=filename: continue
+                      src=exports/filename
+                      if src.is_symlink() or not src.is_file() or not 0<src.stat().st_size<256: continue
+                      line=src.read_text(errors="replace").strip()
+                      if re.fullmatch(r"banana=(?:100|[0-9]{1,2}) pineapple=(?:100|[0-9]{1,2}) tennis=(?:100|[0-9]{1,2})",line):
+                          print("Fixed food recognition controls:",line)
+              if training and from_case("TrainingDraftPersistenceTests/testMeasureNativeYearEndSetPersistence"):
+                  for att in group.get("attachments",[]):
+                      label=str(att.get("suggestedHumanReadableName",""))
+                      filename=str(att.get("exportedFileName",""))
+                      src=exports/filename
+                      if not re.fullmatch(r"TrainingPersistenceBenchmark(?:[_. -].*)?",label) or not filename or pathlib.Path(filename).name!=filename: continue
+                      if src.is_symlink() or not src.is_file() or not (0<src.stat().st_size<2048): continue
+                      for line in src.read_text(errors="ignore").splitlines():
+                          if re.fullmatch(r"(?:Whole journal|Active workout) p50=[0-9.]+ p95=[0-9.]+ encoded_bytes=[0-9]+",line):
+                              print("Synthetic persistence benchmark:",line)
+              if training:
+                  if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
+                  elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
+                  elif from_case("KitCollectionJourneyTests/testEquipEarnedKitAndPreviewLockedFinish"): allowed_labels=("EquippedOxideTank",)
+                  elif from_case("WorkoutXPJourneyTests/testReusedCreditGetsTheJokeAndRepairKeepsAnIdenticalGenuineSet"): allowed_labels=("DuplicateSetReview",)
+                  elif from_case("RoutineFileJourneyTests/testRangeOfOneRoutineCanBePreviewedBeforeOpeningAndCancellingSystemShare"): allowed_labels=("RoutineFilePreview",)
+                  elif from_case("RoutineFileJourneyTests/testSaveOneRoutineToFilesPickItBackAndAddThePreviewAsAnEditableTemplate"): allowed_labels=("RoutineImportPreview",)
+                  elif from_case("LiftReviewHistoryJourneyTests/testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail"): allowed_labels=("PrivateLiftReviewHistory",)
+                  elif from_case("TrainingStrengthChartJourneyTests/testInspectLoggedAndEstimatedStrengthInBothUnitsWithoutCapturingVerticalScroll"): allowed_labels=("TrainingStrengthInspection",)
+                  elif from_case("TrainingExportJourneyTests/testReviewSpreadsheetThenCancelSystemFilesExporter"): allowed_labels=("WorkoutSpreadsheetPreview",)
+                  elif from_case("FocusSessionJourneyTests/testFocusTimerFromMissionBackgroundResumeAndExplicitCredit"): allowed_labels=("FocusTimerReady",)
+                  elif from_case("MealCopyJourneyTests/testChoosePastMealAndReviewHalfPortionBeforeLogging"): allowed_labels=("RepeatMealPortion",)
+                  else: continue
+              elif compact and from_case("FirstHourJourneyTests/testFirstHourOnNarrowiPhone"): allowed_labels=first_narrow+("FirstHourNarrowStats",)
+              elif audit and from_case("ReminderNavigationTests/testNotificationDenialAndSettingsRecoveryKeepTrackingAvailable"): allowed_labels=("ReminderMealRoute",)
+              elif audit and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
+              elif audit and from_case("FirstHourJourneyTests/testFirstHourAtAccessibilitySize"): allowed_labels=first_large
+              elif audit:
+                  if from_case("ExperienceAuditTests/testFiveDestinationsAtStandardSize"): allowed_labels=audit_standard
+                  elif from_case("ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize"): allowed_labels=audit_large
+                  else: continue
+              elif from_case(test): allowed_labels=labels+figure_labels+("AvatarFacePaint","PortraitOrbit") if avatar else labels
+              elif avatar and from_case("MuscleHistoryJourneyTests/testSelectChestOpenItsTrainingHistoryAndVisitAContributingWorkout"): allowed_labels=("ChestTrainingHistory",)
+              elif avatar and from_case("EditionArchiveJourneyTests/testReviewTheReceiptCompareTwoEarnedFiguresAndPrepareEarlierEditionCard"): allowed_labels=("EarnedCollectorEdition",)
+              elif avatar and from_case("CharacterHeroJourneyTests/testCollectorCardKeepsTheFullAthleteAndWorkoutActionOnScreen"): allowed_labels=("CollectorDashboard",)
+              elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
+              elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable","TurntableDecodedFrames")
+              elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview","TurntableShareSheet","TurntableShareProbe")
+              elif avatar and from_case("CharacterSceneTests/testFittedSceneContentDropsOutOfSnapshotsAndRestoresItsPose"): allowed_labels=("FigurePrivacyPhases",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testRearShoulderStripSeparatesTheDarkSleeveWithoutFloodingTheFigure"): allowed_labels=("FigureShoulderRim",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit"): allowed_labels=("FigureTank",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testCollectorGrowthAtTheSameAngleForBothForms"): allowed_labels=("FigureGrowthProgression",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testSecondFictionalPortraitAndSideProfileUseTheirOwnImageEvidence"): allowed_labels=("AvatarSecondPortrait","AvatarSecondPaint","SecondPortraitOrbit")
+              elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
+              elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
+              elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
+              elif journal and from_case("ProgressPhotoJourneyTests/testReviewDateCompareCancelDeleteAndErasePrivateProgressCopies"): allowed_labels=("ProgressPhotoComparison",)
+              elif journal and from_case("CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"): allowed_labels=("WatchCardioDistanceReview",)
+              elif journal and from_case("CaffeineScanJourneyTests/testScannedDensitySurvivesBasisChangeAndRepeatedPortion"): allowed_labels=("CaffeinePhotoReview",)
+              elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview",)
+              elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
+              else: continue
+              for att in group.get("attachments",[]):
+                  name=str(att.get("suggestedHumanReadableName",""))
+                  if avatar:
+                      marker="AvatarFitSource" if from_case("PhotoAvatarRenderTests/testRenderCharacterTurntable") else "StoreStudioFitSource"
+                      if from_case("PhotoAvatarRenderTests/testRenderCharacterTurntable") and re.fullmatch(r"AvatarPalette(?:[_. -].*)?",name):
+                          fname=att.get("exportedFileName","")
+                          src=exports/fname
+                          if fname and pathlib.Path(fname).name==fname and not src.is_symlink() and src.is_file() and src.stat().st_size<=128:
+                              value=src.read_text(errors="ignore").strip().lower()
+                              if re.fullmatch(r"skin=[0-9a-f]{6} hair=[0-9a-f]{6}",value): print("Synthetic iPhone palette:",value)
+                          continue
+                      if re.fullmatch(marker+r"(?:[_. -].*)?",name):
+                          fname=att.get("exportedFileName","")
+                          src=exports/fname
+                          if fname and pathlib.Path(fname).name==fname and not src.is_symlink() and src.is_file() and src.stat().st_size<=2048:
+                              value=src.read_text(errors="ignore")
+                              mode="photo-derived" if value.startswith("Photo-derived silhouette") else "explicitly adjusted" if value.startswith("Explicit manual silhouette") else "unknown"
+                              print("Synthetic avatar fit source:",marker,mode)
+                          continue
+                  matches=[label for label in allowed_labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
+                  if len(matches)!=1: continue
+                  if matches[0] not in {"PhotoPickerProbe","TurntableShareProbe"} and (att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot")): continue
+                  fname=att.get("exportedFileName","")
+                  if not fname or pathlib.Path(fname).name!=fname: raise SystemExit("Invalid exported file name")
+                  src=exports/fname
+                  if src.is_symlink() or not src.is_file(): raise SystemExit("Missing screenshot attachment")
+                  label=matches[0]
+                  if label in chosen: raise SystemExit("Ambiguous screen capture for "+label)
+                  chosen[label]=src
+          missing=[label for label in labels if label not in chosen]
+          if missing and not (avatar and "PhotoPickerProbe" in chosen or (audit or compact or training or avatar or journal) and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
+              raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
+          if missing:
+              print("Only partial render diagnostics are available.")
+              labels=tuple(label for label in labels if label in chosen)
+          if avatar:
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureShoulderRim","TurntableDecodedFrames","FigurePrivacyPhases","TurntableShareSheet","TurntableShareProbe")
+              labels+=tuple(label for label in extras if label in chosen)
+          if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
+          if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
+          if training: labels+=tuple(label for label in ("RoutineFilePreview","RoutineImportPreview") if label in chosen)
+          if training: labels+=tuple(label for label in ("DuplicateSetReview","EquippedOxideTank") if label in chosen)
+          if training and "PrivateLiftReviewHistory" in chosen: labels=labels+("PrivateLiftReviewHistory",)
+          if training and "TrainingStrengthInspection" in chosen: labels=labels+("TrainingStrengthInspection",)
+          if training and "WorkoutSpreadsheetPreview" in chosen: labels=labels+("WorkoutSpreadsheetPreview",)
+          if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
+          if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
+          if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
+          if journal and "WatchCardioDistanceReview" in chosen: labels=labels+("WatchCardioDistanceReview",)
+          if journal and "CaffeinePhotoReview" in chosen: labels=labels+("CaffeinePhotoReview",)
+          if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
+          if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
+          if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
+          for label in labels:
+              src=chosen[label]; dest=screens/(label+".png")
+              if not (0 < src.stat().st_size <= 40*1024*1024): raise SystemExit("Unexpected screen size")
+              if label=="CollectorTurntable":
+                  movie=src.read_bytes()
+                  if len(movie)<32 or movie[4:8]!=b"ftyp": raise SystemExit("Invalid native turntable container")
+                  (screens/"CollectorTurntable.mp4").write_bytes(movie)
+                  continue
+              subprocess.run(["/usr/bin/sips","-s","format","png",str(src),"--out",str(dest)],check=True,
+                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              if not dest.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"): raise SystemExit("PNG conversion failed")
+          stream=io.BytesIO()
+          with tarfile.open(fileobj=stream,mode="w:gz") as archive:
+              for label in labels:
+                  filename=label+(".mp4" if label=="CollectorTurntable" else ".png")
+                  data=(screens/filename).read_bytes()
+                  entry=tarfile.TarInfo(filename); entry.size=len(data); entry.mode=0o600
+                  archive.addfile(entry,io.BytesIO(data))
+          public=w/"recipient.pem"; public.write_text(os.environ["IRL_QA_PUBLIC_KEY"].strip()+"\n")
+          def run(cmd,data):
+              done=subprocess.run(cmd,input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+              if done.returncode: raise SystemExit("OpenSSL operation failed; confirm a valid RSA public PEM key.")
+              return done.stdout
+          pub=run(["openssl","pkey","-pubin","-in",str(public),"-pubout","-outform","DER"],None)
+          material=secrets.token_bytes(80); aes=material[:32]; iv=material[32:48]; mac=material[48:]
+          wrapped=run(["openssl","pkeyutl","-encrypt","-pubin","-inkey",str(public),"-pkeyopt","rsa_padding_mode:oaep",
+                       "-pkeyopt","rsa_oaep_md:sha256","-pkeyopt","rsa_mgf1_md:sha256"],material)
+          if not 256 <= len(wrapped) <= 1024: raise SystemExit("Use a 2048–8192-bit RSA public key")
+          encrypted=run(["openssl","enc","-aes-256-ctr","-K",aes.hex(),"-iv",iv.hex()],stream.getvalue())
+          prefix=b"IRLQA001"+struct.pack(">I",len(wrapped))+wrapped
+          tag=hmac.digest(mac,prefix+encrypted,"sha256")
+          (w/"screens.irlqa").write_bytes(prefix+tag+encrypted)
+          print(f"Encrypted {len(labels)} iPhone captures. Recipient fingerprint (SHA-256):",hashlib.sha256(pub).hexdigest())
+          PY
+          IRL_TRUSTED_EXPORT
+      - name: Capture the standard and large five-tab screens before longer journeys
+        id: early_audit
+        if: inputs.operation == 'experience-audit'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          early="$RUNNER_TEMP/irl-early-audit"
+          mkdir -m 700 "$early"
+          cd "$RUNNER_TEMP/irl-source"
+          device="$(python3 - "$early" <<'PYAUDITDEVICE'
+          from pathlib import Path
+          import json, re, subprocess, sys
+          inventory=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","--json"]))["devices"]
+          choices=[]
+          for key, phones in inventory.items():
+              match=re.search(r"\.iOS-(\d+(?:-\d+)*)$",key)
+              if not match: continue
+              version=tuple(int(n) for n in match.group(1).split("-"))
+              for phone in phones:
+                  if phone.get("isAvailable") and phone["name"] in {"iPhone 17 Pro","iPhone 16 Pro","iPhone 17"} and phone.get("deviceTypeIdentifier"):
+                      priority={"iPhone 17 Pro":3,"iPhone 16 Pro":2,"iPhone 17":1}[phone["name"]]
+                      choices.append((version,priority,phone["name"],key,phone["deviceTypeIdentifier"]))
+          if not choices: raise SystemExit("No supported audit iPhone is installed.")
+          _,_,model,runtime,kind=max(choices)
+          udid=subprocess.check_output(["xcrun","simctl","create","Train4XP Accessibility QA",kind,runtime],text=True).strip()
+          if not re.fullmatch(r"[A-Fa-f0-9-]{36}",udid): raise SystemExit("Invalid disposable device identifier.")
+          folder=Path(sys.argv[1])
+          (folder/"udid").write_text(udid)
+          (folder/"runtime.json").write_text(json.dumps({"device":model,"runtime":runtime,"deviceType":kind}))
+          print(udid)
+          PYAUDITDEVICE
+          )"
+          xcrun simctl bootstatus "$device" -b >"$early/boot.log" 2>&1
+          xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 >/dev/null 2>&1 || true
+          export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1
+          tests=(
+            -only-testing:ProjectIRLUITests/ExperienceAuditTests/testFiveDestinationsAtStandardSize
+            -only-testing:ProjectIRLUITests/ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize
+            -only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtStandardWidth
+            -only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtAccessibilitySize
+          )
+          xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration Release ENABLE_TESTABILITY=YES \
+            -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 -parallel-testing-enabled NO \
+            -derivedDataPath "$early/derived" -resultBundlePath "$early/tests.xcresult" "${tests[@]}" test >"$early/native.log" 2>&1 && rc=0 || rc=$?
+          echo "$rc" >"$early/exit-status"
+          if [[ "$rc" != 0 ]]; then grep -E ':[0-9]+:[0-9]+: error:' "$early/native.log" | cut -c1-400 | head -8 || true; fi
+          exit "$rc"
+      - name: Encrypt the early five-tab audit screenshots
+        id: early_capture
+        if: ${{ !cancelled() && inputs.operation == 'experience-audit' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
+          CAPTURE_OPERATION: experience-audit
+          IRL_CAPTURE_DIRECTORY: irl-early-audit
+          NATIVE_OUTCOME: ${{ steps.early_audit.outcome }}
+        run: bash "$RUNNER_TEMP/irl-encrypt-screens.sh"
+      - name: Publish the encrypted early five-tab audit screenshots
+        if: ${{ !cancelled() && steps.early_capture.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: irl-visuals-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/irl-early-audit/screens.irlqa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
       - name: Run native simulator tests on the approved revision
         id: native
         env:
@@ -1735,6 +1997,12 @@ jobs:
           cd "$RUNNER_TEMP/irl-source"
           device="$(python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys
+          early=pathlib.Path(os.environ["RUNNER_TEMP"])/"irl-early-audit"
+          if os.environ["IRL_TEST_MODE"]=="experience-audit" and (early/"runtime.json").is_file():
+              udid=(early/"udid").read_text().strip()
+              if not re.fullmatch(r"[A-Fa-f0-9-]{36}",udid): raise SystemExit("Invalid staged audit device.")
+              (pathlib.Path(os.environ["RUNNER_TEMP"])/"irl-qa"/"runtime.json").write_bytes((early/"runtime.json").read_bytes())
+              print(udid); sys.exit(0)
           if os.environ["IRL_TEST_MODE"]=="compact-audit":
               selected=json.loads(subprocess.check_output([sys.executable,"Scripts/hosted-qa/compact-simulator.py"]))
               metadata={key:selected[key] for key in ("device","deviceType","runtime")}
@@ -2045,6 +2313,14 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/OnboardingFigureJourneyTests)
             export IRL_ONBOARDING_FIGURE_TESTS=1
           fi
+          early="$RUNNER_TEMP/irl-early-audit"
+          if [[ "$IRL_TEST_MODE" == 'experience-audit' && -d "$early/tests.xcresult" && -f "$early/exit-status" ]]; then
+            if [[ -d "$early/derived" ]]; then mv "$early/derived" "$work/derived"; fi
+            selection+=(-skip-testing:ProjectIRLUITests/ExperienceAuditTests/testFiveDestinationsAtStandardSize
+                        -skip-testing:ProjectIRLUITests/ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize
+                        -skip-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtStandardWidth
+                        -skip-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtAccessibilitySize)
+          fi
           configuration=Debug
           if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           native_start=$SECONDS
@@ -2059,6 +2335,16 @@ jobs:
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
             -resultBundlePath "$work/tests.xcresult" ${selection[@]+"${selection[@]}"} test > "$work/native.log" 2>&1 && native=0 || native=$?
+          if [[ "$IRL_TEST_MODE" == 'experience-audit' && -d "$early/tests.xcresult" && -d "$work/tests.xcresult" && -f "$early/exit-status" ]]; then
+            mv "$work/tests.xcresult" "$work/remaining.xcresult"
+            if ! xcrun xcresulttool merge "$early/tests.xcresult" "$work/remaining.xcresult" --output-path "$work/tests.xcresult" >"$work/merge.log" 2>&1; then
+              echo "Could not merge the two audit result bundles."
+              rm -rf "$work/tests.xcresult"
+              mv "$work/remaining.xcresult" "$work/tests.xcresult"
+              native=1
+            fi
+            [[ "$(cat "$early/exit-status")" == 0 ]] || native=1
+          fi
           if [[ "$native" != 0 ]]; then
             grep -E ':[0-9]+:[0-9]+: error:' "$work/native.log" | cut -c1-450 | head -20 || true
           fi
@@ -2199,193 +2485,7 @@ jobs:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
           CAPTURE_OPERATION: ${{ inputs.operation }}
           NATIVE_OUTCOME: ${{ steps.native.outcome }}
-        run: |
-          set -eu
-          umask 077
-          work="$RUNNER_TEMP/irl-qa"
-          test -d "$work/tests.xcresult" || { echo "No simulator result bundle to inspect."; exit 1; }
-          test -n "$IRL_QA_PUBLIC_KEY" || { echo "Set the IRL_QA_PUBLIC_KEY repository variable."; exit 1; }
-          mkdir -m 700 "$work/attachments" "$work/screens"
-          xcrun xcresulttool export attachments --path "$work/tests.xcresult" --output-path "$work/attachments" > "$work/export.log" 2>&1
-          python3 - "$work" <<'PY'
-          import hashlib, hmac, io, json, os, pathlib, re, secrets, struct, subprocess, sys, tarfile, urllib.parse
-          w=pathlib.Path(sys.argv[1]); exports=w/"attachments"; screens=w/"screens"
-          store=os.environ["CAPTURE_OPERATION"]=="store-test"
-          journal=os.environ["CAPTURE_OPERATION"]=="journal-test"
-          audit=os.environ["CAPTURE_OPERATION"]=="experience-audit"
-          compact=os.environ["CAPTURE_OPERATION"]=="compact-audit"
-          training=os.environ["CAPTURE_OPERATION"]=="training-test"
-          tabs=("Character","Training","Missions","Analytics","Profile")
-          audit_standard=tuple("AuditStandard"+tab for tab in tabs); audit_large=tuple("AuditLarge"+tab for tab in tabs)
-          labels=("StoreCharacter","StoreFemale","StoreMale","StoreTraining","StoreMacros") if store else ("Character","Training","Missions","Analytics","Profile")
-          avatar=os.environ["CAPTURE_OPERATION"] in {"avatar-test","avatar-core"}
-          if training: labels=("TrainingPreviousSet","TrainingPlateCalculator")
-          first_standard=tuple("FirstHourStandard"+tab for tab in tabs)
-          first_large=tuple("FirstHourLarge"+tab for tab in tabs)
-          first_narrow=tuple("FirstHourNarrow"+tab for tab in tabs)
-          if audit: labels=audit_standard+audit_large
-          if compact: labels=first_narrow
-          if journal: labels=("EnergyDrinkLog",)
-          if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
-          figure_labels=("FigureThreeQuarter","FigureFemale","FigureUnselected","StarterMale","StarterFemale","StarterLevelOne","StarterLevelThirty","FigureGrowthProgression")
-          groups=json.loads((exports/"manifest.json").read_text())
-          if not isinstance(groups,list): raise SystemExit("Unsupported attachment manifest format")
-          chosen={}
-          for group in groups:
-              ids=[str(group.get(k,"")) for k in ("testIdentifier","testIdentifierURL")]
-              test="StoreFeatureJourneyTests/testCaptureReleaseFeatures" if store else "CharacterJourneyTests/testOptionalHealthAndFiveDestinations"
-              if avatar: test="PhotoAvatarRenderTests/testRenderCharacterTurntable"
-              if journal: test="EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"
-              def from_case(case):
-                  return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
-              if journal and from_case("FoodPhotoJournalTests/testBundledOnDeviceModelDistinguishesASecondFruitFromAYellowNonfoodObject"):
-                  for att in group.get("attachments",[]):
-                      label=str(att.get("suggestedHumanReadableName","")); filename=str(att.get("exportedFileName",""))
-                      if not re.fullmatch(r"FoodObjectProof(?:[_. -].*)?",label) or not filename or pathlib.Path(filename).name!=filename: continue
-                      src=exports/filename
-                      if src.is_symlink() or not src.is_file() or not 0<src.stat().st_size<256: continue
-                      line=src.read_text(errors="replace").strip()
-                      if re.fullmatch(r"banana=(?:100|[0-9]{1,2}) pineapple=(?:100|[0-9]{1,2}) tennis=(?:100|[0-9]{1,2})",line):
-                          print("Fixed food recognition controls:",line)
-              if training and from_case("TrainingDraftPersistenceTests/testMeasureNativeYearEndSetPersistence"):
-                  for att in group.get("attachments",[]):
-                      label=str(att.get("suggestedHumanReadableName",""))
-                      filename=str(att.get("exportedFileName",""))
-                      src=exports/filename
-                      if not re.fullmatch(r"TrainingPersistenceBenchmark(?:[_. -].*)?",label) or not filename or pathlib.Path(filename).name!=filename: continue
-                      if src.is_symlink() or not src.is_file() or not (0<src.stat().st_size<2048): continue
-                      for line in src.read_text(errors="ignore").splitlines():
-                          if re.fullmatch(r"(?:Whole journal|Active workout) p50=[0-9.]+ p95=[0-9.]+ encoded_bytes=[0-9]+",line):
-                              print("Synthetic persistence benchmark:",line)
-              if training:
-                  if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
-                  elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
-                  elif from_case("KitCollectionJourneyTests/testEquipEarnedKitAndPreviewLockedFinish"): allowed_labels=("EquippedOxideTank",)
-                  elif from_case("WorkoutXPJourneyTests/testReusedCreditGetsTheJokeAndRepairKeepsAnIdenticalGenuineSet"): allowed_labels=("DuplicateSetReview",)
-                  elif from_case("RoutineFileJourneyTests/testRangeOfOneRoutineCanBePreviewedBeforeOpeningAndCancellingSystemShare"): allowed_labels=("RoutineFilePreview",)
-                  elif from_case("RoutineFileJourneyTests/testSaveOneRoutineToFilesPickItBackAndAddThePreviewAsAnEditableTemplate"): allowed_labels=("RoutineImportPreview",)
-                  elif from_case("LiftReviewHistoryJourneyTests/testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail"): allowed_labels=("PrivateLiftReviewHistory",)
-                  elif from_case("TrainingStrengthChartJourneyTests/testInspectLoggedAndEstimatedStrengthInBothUnitsWithoutCapturingVerticalScroll"): allowed_labels=("TrainingStrengthInspection",)
-                  elif from_case("TrainingExportJourneyTests/testReviewSpreadsheetThenCancelSystemFilesExporter"): allowed_labels=("WorkoutSpreadsheetPreview",)
-                  elif from_case("FocusSessionJourneyTests/testFocusTimerFromMissionBackgroundResumeAndExplicitCredit"): allowed_labels=("FocusTimerReady",)
-                  elif from_case("MealCopyJourneyTests/testChoosePastMealAndReviewHalfPortionBeforeLogging"): allowed_labels=("RepeatMealPortion",)
-                  else: continue
-              elif compact and from_case("FirstHourJourneyTests/testFirstHourOnNarrowiPhone"): allowed_labels=first_narrow+("FirstHourNarrowStats",)
-              elif audit and from_case("ReminderNavigationTests/testNotificationDenialAndSettingsRecoveryKeepTrackingAvailable"): allowed_labels=("ReminderMealRoute",)
-              elif audit and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
-              elif audit and from_case("FirstHourJourneyTests/testFirstHourAtAccessibilitySize"): allowed_labels=first_large
-              elif audit:
-                  if from_case("ExperienceAuditTests/testFiveDestinationsAtStandardSize"): allowed_labels=audit_standard
-                  elif from_case("ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize"): allowed_labels=audit_large
-                  else: continue
-              elif from_case(test): allowed_labels=labels+figure_labels+("AvatarFacePaint","PortraitOrbit") if avatar else labels
-              elif avatar and from_case("MuscleHistoryJourneyTests/testSelectChestOpenItsTrainingHistoryAndVisitAContributingWorkout"): allowed_labels=("ChestTrainingHistory",)
-              elif avatar and from_case("EditionArchiveJourneyTests/testReviewTheReceiptCompareTwoEarnedFiguresAndPrepareEarlierEditionCard"): allowed_labels=("EarnedCollectorEdition",)
-              elif avatar and from_case("CharacterHeroJourneyTests/testCollectorCardKeepsTheFullAthleteAndWorkoutActionOnScreen"): allowed_labels=("CollectorDashboard",)
-              elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
-              elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable","TurntableDecodedFrames")
-              elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview","TurntableShareSheet","TurntableShareProbe")
-              elif avatar and from_case("CharacterSceneTests/testFittedSceneContentDropsOutOfSnapshotsAndRestoresItsPose"): allowed_labels=("FigurePrivacyPhases",)
-              elif avatar and from_case("PhotoAvatarRenderTests/testRearShoulderStripSeparatesTheDarkSleeveWithoutFloodingTheFigure"): allowed_labels=("FigureShoulderRim",)
-              elif avatar and from_case("PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit"): allowed_labels=("FigureTank",)
-              elif avatar and from_case("PhotoAvatarRenderTests/testCollectorGrowthAtTheSameAngleForBothForms"): allowed_labels=("FigureGrowthProgression",)
-              elif avatar and from_case("PhotoAvatarRenderTests/testSecondFictionalPortraitAndSideProfileUseTheirOwnImageEvidence"): allowed_labels=("AvatarSecondPortrait","AvatarSecondPaint","SecondPortraitOrbit")
-              elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
-              elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
-              elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
-              elif journal and from_case("ProgressPhotoJourneyTests/testReviewDateCompareCancelDeleteAndErasePrivateProgressCopies"): allowed_labels=("ProgressPhotoComparison",)
-              elif journal and from_case("CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"): allowed_labels=("WatchCardioDistanceReview",)
-              elif journal and from_case("CaffeineScanJourneyTests/testScannedDensitySurvivesBasisChangeAndRepeatedPortion"): allowed_labels=("CaffeinePhotoReview",)
-              elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview",)
-              elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
-              else: continue
-              for att in group.get("attachments",[]):
-                  name=str(att.get("suggestedHumanReadableName",""))
-                  if avatar:
-                      marker="AvatarFitSource" if from_case("PhotoAvatarRenderTests/testRenderCharacterTurntable") else "StoreStudioFitSource"
-                      if from_case("PhotoAvatarRenderTests/testRenderCharacterTurntable") and re.fullmatch(r"AvatarPalette(?:[_. -].*)?",name):
-                          fname=att.get("exportedFileName","")
-                          src=exports/fname
-                          if fname and pathlib.Path(fname).name==fname and not src.is_symlink() and src.is_file() and src.stat().st_size<=128:
-                              value=src.read_text(errors="ignore").strip().lower()
-                              if re.fullmatch(r"skin=[0-9a-f]{6} hair=[0-9a-f]{6}",value): print("Synthetic iPhone palette:",value)
-                          continue
-                      if re.fullmatch(marker+r"(?:[_. -].*)?",name):
-                          fname=att.get("exportedFileName","")
-                          src=exports/fname
-                          if fname and pathlib.Path(fname).name==fname and not src.is_symlink() and src.is_file() and src.stat().st_size<=2048:
-                              value=src.read_text(errors="ignore")
-                              mode="photo-derived" if value.startswith("Photo-derived silhouette") else "explicitly adjusted" if value.startswith("Explicit manual silhouette") else "unknown"
-                              print("Synthetic avatar fit source:",marker,mode)
-                          continue
-                  matches=[label for label in allowed_labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
-                  if len(matches)!=1: continue
-                  if matches[0] not in {"PhotoPickerProbe","TurntableShareProbe"} and (att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot")): continue
-                  fname=att.get("exportedFileName","")
-                  if not fname or pathlib.Path(fname).name!=fname: raise SystemExit("Invalid exported file name")
-                  src=exports/fname
-                  if src.is_symlink() or not src.is_file(): raise SystemExit("Missing screenshot attachment")
-                  label=matches[0]
-                  if label in chosen: raise SystemExit("Ambiguous screen capture for "+label)
-                  chosen[label]=src
-          missing=[label for label in labels if label not in chosen]
-          if missing and not (avatar and "PhotoPickerProbe" in chosen or (audit or compact or training or avatar or journal) and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
-              raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
-          if missing:
-              print("Only partial render diagnostics are available.")
-              labels=tuple(label for label in labels if label in chosen)
-          if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureShoulderRim","TurntableDecodedFrames","FigurePrivacyPhases","TurntableShareSheet","TurntableShareProbe")
-              labels+=tuple(label for label in extras if label in chosen)
-          if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
-          if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
-          if training: labels+=tuple(label for label in ("RoutineFilePreview","RoutineImportPreview") if label in chosen)
-          if training: labels+=tuple(label for label in ("DuplicateSetReview","EquippedOxideTank") if label in chosen)
-          if training and "PrivateLiftReviewHistory" in chosen: labels=labels+("PrivateLiftReviewHistory",)
-          if training and "TrainingStrengthInspection" in chosen: labels=labels+("TrainingStrengthInspection",)
-          if training and "WorkoutSpreadsheetPreview" in chosen: labels=labels+("WorkoutSpreadsheetPreview",)
-          if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
-          if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
-          if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
-          if journal and "WatchCardioDistanceReview" in chosen: labels=labels+("WatchCardioDistanceReview",)
-          if journal and "CaffeinePhotoReview" in chosen: labels=labels+("CaffeinePhotoReview",)
-          if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
-          if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
-          if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
-          for label in labels:
-              src=chosen[label]; dest=screens/(label+".png")
-              if not (0 < src.stat().st_size <= 40*1024*1024): raise SystemExit("Unexpected screen size")
-              if label=="CollectorTurntable":
-                  movie=src.read_bytes()
-                  if len(movie)<32 or movie[4:8]!=b"ftyp": raise SystemExit("Invalid native turntable container")
-                  (screens/"CollectorTurntable.mp4").write_bytes(movie)
-                  continue
-              subprocess.run(["/usr/bin/sips","-s","format","png",str(src),"--out",str(dest)],check=True,
-                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-              if not dest.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"): raise SystemExit("PNG conversion failed")
-          stream=io.BytesIO()
-          with tarfile.open(fileobj=stream,mode="w:gz") as archive:
-              for label in labels:
-                  filename=label+(".mp4" if label=="CollectorTurntable" else ".png")
-                  data=(screens/filename).read_bytes()
-                  entry=tarfile.TarInfo(filename); entry.size=len(data); entry.mode=0o600
-                  archive.addfile(entry,io.BytesIO(data))
-          public=w/"recipient.pem"; public.write_text(os.environ["IRL_QA_PUBLIC_KEY"].strip()+"\n")
-          def run(cmd,data):
-              done=subprocess.run(cmd,input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
-              if done.returncode: raise SystemExit("OpenSSL operation failed; confirm a valid RSA public PEM key.")
-              return done.stdout
-          pub=run(["openssl","pkey","-pubin","-in",str(public),"-pubout","-outform","DER"],None)
-          material=secrets.token_bytes(80); aes=material[:32]; iv=material[32:48]; mac=material[48:]
-          wrapped=run(["openssl","pkeyutl","-encrypt","-pubin","-inkey",str(public),"-pkeyopt","rsa_padding_mode:oaep",
-                       "-pkeyopt","rsa_oaep_md:sha256","-pkeyopt","rsa_mgf1_md:sha256"],material)
-          if not 256 <= len(wrapped) <= 1024: raise SystemExit("Use a 2048–8192-bit RSA public key")
-          encrypted=run(["openssl","enc","-aes-256-ctr","-K",aes.hex(),"-iv",iv.hex()],stream.getvalue())
-          prefix=b"IRLQA001"+struct.pack(">I",len(wrapped))+wrapped
-          tag=hmac.digest(mac,prefix+encrypted,"sha256")
-          (w/"screens.irlqa").write_bytes(prefix+tag+encrypted)
-          print(f"Encrypted {len(labels)} iPhone captures. Recipient fingerprint (SHA-256):",hashlib.sha256(pub).hexdigest())
-          PY
+        run: bash "$RUNNER_TEMP/irl-encrypt-screens.sh"
       - name: Upload encrypted principal-screen captures
         if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -2631,5 +2731,5 @@ jobs:
         env:
           TEST_OUTCOME: ${{ steps.native.outcome }}
         run: |
-          rm -rf "$RUNNER_TEMP/irl-qa" "$RUNNER_TEMP/irl-source"
+          rm -rf "$RUNNER_TEMP/irl-qa" "$RUNNER_TEMP/irl-source" "$RUNNER_TEMP/irl-early-audit"
           [[ "$TEST_OUTCOME" == success ]]
