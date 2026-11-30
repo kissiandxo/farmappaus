@@ -728,7 +728,7 @@ jobs:
             const body=data && (Array.isArray(data.included)&&data.data ? data : {data});
             const res=await fetch(url,{method,redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
             if(res.ok) return res.status===204?{}:await res.json();
-            const errBody=await res.json().catch(()=>({})); const codes=(errBody.errors||[]).map(x=>x.code).join(', ');
+            const errBody=await res.json().catch(()=>({})); const codes=(errBody.errors||[]).map(x=>x.code).filter((code,index,list)=>list.indexOf(code)===index).join(', ');
             const err=Error('Apple returned HTTP '+res.status+' '+codes+' for '+path);
             err.status=res.status; err.appleErrors=errBody.errors||[]; throw err;
           }
@@ -983,12 +983,13 @@ jobs:
             assert(price.free, 'No verified current zero-price Australian schedule; existing pricing preserved.');
             const fresh = await findAvailability();
             if (!fresh) {
-              const local = '${availableAUS}';
+              const territories=[];
+              await pages('territories',{}, rows=>{ for (const t of rows) territories.push(t.id); });
+              assert(territories.includes(aus) && territories.every(t=>/^[A-Z]{3}$/.test(t)), 'Missing Apple territory.');
+              const rows=territories.map(t=>({type:'territoryAvailabilities',id:'${store'+t+'}',attributes:{available:t===aus,preOrderEnabled:false},relationships:{territory:rel('territories',t)}}));
               await api('/v2/appAvailabilities',{},'POST',{
-                data:{type:'appAvailabilities',attributes:{availableInNewTerritories:false},
-                  relationships:{app:rel('apps',appId),territoryAvailabilities:{data:[id('territoryAvailabilities',local)]}}},
-                included:[{type:'territoryAvailabilities',id:local,attributes:{available:true,preOrderEnabled:false},
-                  relationships:{territory:rel('territories',aus)}}]
+                data:{type:'appAvailabilities',attributes:{availableInNewTerritories:false},relationships:{app:rel('apps',appId),territoryAvailabilities:{data:rows.map(r=>id(r.type,r.id))}}},
+                included:rows
               });
             } else {
               assert(fresh.australia, 'Australia absent from existing storefront rows; existing settings preserved.');
