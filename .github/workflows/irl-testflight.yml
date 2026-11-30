@@ -101,7 +101,7 @@ jobs:
   build:
     needs: prepare
     if: inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     concurrency:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
