@@ -391,7 +391,7 @@ jobs:
             if (e.INSPECT_ONLY==='true') {
               if (item && state==='VALID') {
                 const appGroups = await api('apps/'+e.APP_ID+'/betaGroups', {'fields[betaGroups]':'isInternalGroup',limit:'200'});
-                const buildGroups = await api('builds/'+item.id+'/betaGroups', {'fields[betaGroups]':'isInternalGroup',limit:'200'});
+                const buildGroups = await api('betaGroups', {'filter[app]':e.APP_ID,'filter[builds]':item.id,'fields[betaGroups]':'isInternalGroup',limit:'200'});
                 const count = list=>list.data.filter(group=>group.attributes.isInternalGroup === true).length;
                 console.log('Internal groups on IRL app: '+count(appGroups)+'. Assigned to this build: '+count(buildGroups)+'.');
               }
