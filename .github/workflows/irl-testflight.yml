@@ -773,7 +773,9 @@ jobs:
               process.exit(0);
             } catch(err) { console.log('Review submission stopped. '+err.message); process.exit(1); }
           }
-          const advancedTestNotes=Number(e.BUILD_NUMBER)>=5
+          const advancedTestNotes=Number(e.BUILD_NUMBER)>=6
+            ? 'Open Analytics and log an energy drink using its label. Try multiple servings, a drink with no caffeine value, and editing or deleting an entry. Check the daily caffeine total and history. In the character studio, use face and physique photos, fit and save the character, rotate it and highlight muscles. Both journals and character photos stay on the device.'
+            : Number(e.BUILD_NUMBER)>=5
             ? 'Create a photo avatar from the character muscle map. Choose a face photo and a physique photo, review the likeness and shape, then save. Rotate to view the side and back. Select different muscle groups to check the outlines and highlights. Reopen the app to check persistence, then remove the avatar. Processing takes place on the iPhone.'
             : 'Log a working set and finish the workout to bank 5 XP. Beat a previous strength record to earn a 20 XP bonus. Check the itemized workout receipt. If a set has inconsistent numbers, try the correction prompt. Rotate your character and compare earned appearances. Under Training, open Lift leaderboards to preview a private submission. Under Analytics, open Macros to review a food photo and portion. Tracking reminders are optional.';
           if (e.INVITE_TESTERS==='true') {
@@ -1544,6 +1546,10 @@ jobs:
           elif [[ "$IRL_TEST_MODE" == 'store-test' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/StoreFeatureJourneyTests -only-testing:ProjectIRLUITests/ReminderNavigationTests -only-testing:ProjectIRLUITests/WorkoutXPJourneyTests)
             selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests -only-testing:ProjectIRLTests/TrackingNotificationTests -only-testing:ProjectIRLTests/CharacterSceneTests)
+            if [[ -f UITests/EnergyDrinkJourneyTests.swift && -f NativeTests/EnergyDrinkPersistenceTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests)
+              export IRL_INCLUDE_ENERGY=1
+            fi
           elif [[ "$IRL_TEST_MODE" == 'store-dashboard' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testDashboardAccessibilityAudit)
           elif [[ "$IRL_TEST_MODE" == 'store-journey' ]]; then
@@ -1569,7 +1575,7 @@ jobs:
           if [[ -d "$work/tests.xcresult" ]]; then
             xcrun xcresulttool get test-results tests --path "$work/tests.xcresult" > "$work/nodes.json" 2>/dev/null || true
             python3 - "$work/nodes.json" "$IRL_TEST_MODE" <<'PYRESULT' || native=1
-          import collections, json, re, sys, urllib.parse
+          import collections, json, os, re, sys, urllib.parse
           avatar=sys.argv[2]=="avatar-test"
           try:
               with open(sys.argv[1]) as f: data=json.load(f)
@@ -1599,6 +1605,10 @@ jobs:
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
+          if os.environ.get("IRL_INCLUDE_ENERGY")=="1":
+              expected={"EnergyDrinkJourneyTests","EnergyDrinkPersistenceTests"}
+              missing=expected-suites
+              if missing: print("Missing passing energy drink suites:",", ".join(sorted(missing))); sys.exit(1)
           PYRESULT
           elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then native=1
           fi
@@ -1639,6 +1649,7 @@ jobs:
                   return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
               if from_case(test): allowed_labels=labels
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio",)
+              elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
               else: continue
               for att in group.get("attachments",[]):
                   if att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot"): continue
@@ -1655,6 +1666,7 @@ jobs:
           missing=[label for label in labels if label not in chosen]
           if missing: raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
           if avatar and "StorePhotoStudio" in chosen: labels=labels+("StorePhotoStudio",)
+          if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
           for label in labels:
               src=chosen[label]; dest=screens/(label+".png")
               if not (0 < src.stat().st_size <= 40*1024*1024): raise SystemExit("Unexpected screen size")
