@@ -539,7 +539,7 @@ jobs:
           done
           echo "Native Release device archive verified for app and widget." >> "$GITHUB_STEP_SUMMARY"
       - name: Compile the native and UI test bundles for iPhone Simulator
-        if: inputs.operation == 'device-compile'
+        if: inputs.operation == 'device-compile' || inputs.operation == 'sign-check'
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/irl-source"
