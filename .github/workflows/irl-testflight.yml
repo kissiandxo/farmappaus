@@ -223,8 +223,9 @@ jobs:
                 const linked=review.relationships?.build?.data?.id;
                 if(!batch.includes(linked)) throw Error('Apple did not identify the build of a filtered beta review.');
                 const state=review.attributes.betaReviewState,submitted=Date.parse(review.attributes.submittedDate);
-                if(!Number.isFinite(submitted)) throw Error('Apple did not return a valid beta submission date.');
-                if(submitted>=now-24*60*60*1000) recent++;
+                // Apple can omit the submission date on a historical receipt.
+                // Its state still blocks an active review; Apple enforces its own daily limit on POST.
+                if(Number.isFinite(submitted) && submitted>=now-24*60*60*1000) recent++;
                 if(inTrain.has(linked) && ['WAITING_FOR_REVIEW','IN_REVIEW'].includes(state)) {
                   const blocking=train.find(b=>b.id===linked);
                   return out('wait','Apple receipt: iOS 1.0 ('+blocking.attributes.version+') is '+state+'. No submission sent.');
@@ -239,7 +240,8 @@ jobs:
             try {
               posted=(await api('betaAppReviewSubmissions',{},'POST',{type:'betaAppReviewSubmissions',relationships:{build:{data:{type:'builds',id}}}})).data;
             } catch(err) {
-              if(err.message.includes('ANOTHER_BUILD_IN_REVIEW') || err.message.includes('HTTP 429'))
+              const appleLimit=(err.appleDetails||[]).some(detail=>/maximum number.{0,65}(submi|build)|six.{0,30}(submi|build)|24.hour.{0,25}limit/i.test(detail));
+              if(err.message.includes('ANOTHER_BUILD_IN_REVIEW') || err.message.includes('HTTP 429') || appleLimit)
                 return out('wait','Apple deferred external review. The next check will read the queue again.');
               const fresh=await detail();
               if(fresh.externalBuildState==='READY_FOR_BETA_SUBMISSION') {
