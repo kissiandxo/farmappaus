@@ -34,7 +34,7 @@ on:
       avatar_scope:
         description: Native figure acceptance scope
         type: choice
-        options: [full, recheck]
+        options: [full, recheck, release]
         default: full
       journal_scope:
         description: Journal acceptance scope for the simulator run
@@ -2323,13 +2323,21 @@ jobs:
               selection+=(-only-testing:ProjectIRLTests/SleepHealthMappingTests)
               export IRL_SLEEP_MAPPING_TESTS=1
             fi
-          elif [[ "$IRL_TEST_MODE" == 'avatar-core' && "$IRL_AVATAR_SCOPE" == recheck ]]; then
+          elif [[ "$IRL_TEST_MODE" == 'avatar-core' && "$IRL_AVATAR_SCOPE" != full ]]; then
             selection+=(-only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests/testClearSpectacleRimsKeepTheFaceVisibleAndOpaqueEyeCoversRequireAnotherPortrait
                         -only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests/testTiltedOrMirroredOneEyeProfileCannotUseItsEarAsTheSecondEye
                         -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testClearFullBodyPhotoProducesAnImageDerivedSilhouette
                         -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testJointGeometryAndDepthTestedMuscleTintPreserveTheFigure
                         -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit
                         -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testRenderCharacterTurntable)
+            if [[ "$IRL_AVATAR_SCOPE" == release ]]; then
+              selection+=(-only-testing:ProjectIRLTests/ProgressPhotoTests -only-testing:ProjectIRLTests/PhotoAvatarVaultTests
+                          -only-testing:ProjectIRLTests/CollectorTurntableTests -only-testing:ProjectIRLTests/RoutineFileNativeTests
+                          -only-testing:ProjectIRLTests/WorkoutCardHandoffNativeTests -only-testing:ProjectIRLTests/FitnessFileHandoffNativeTests
+                          -only-testing:ProjectIRLTests/HealthForegroundRefreshTests -only-testing:ProjectIRLTests/ProgressCardHandoffTests
+                          -only-testing:ProjectIRLTests/LiftReviewHistoryNativeTests)
+              export IRL_COLLECTOR_MOVIE=1
+            fi
           elif [[ "$IRL_TEST_MODE" == 'avatar-core' ]]; then
             selection+=(-only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests -only-testing:ProjectIRLTests/PhotoAvatarRenderTests)
           elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
@@ -2474,6 +2482,11 @@ jobs:
               expected={"PhotoAvatarRenderTests","CharacterSceneTests","PhotoAvatarVaultTests","AvatarPhotoAnalysisTests","PhotoAvatarJourneyTests"}
               if sys.argv[2]=="avatar-core": expected={"AvatarPhotoAnalysisTests","PhotoAvatarRenderTests"}
               if sys.argv[2]=="avatar-core" and os.environ.get("IRL_AVATAR_SCOPE")=="recheck" and counts["Passed"]!=6: sys.exit(1)
+              if sys.argv[2]=="avatar-core" and os.environ.get("IRL_AVATAR_SCOPE")=="release":
+                  expected.update({"ProgressPhotoTests","PhotoAvatarVaultTests","CollectorTurntableTests","RoutineFileNativeTests",
+                                   "WorkoutCardHandoffNativeTests","FitnessFileHandoffNativeTests","HealthForegroundRefreshTests",
+                                   "ProgressCardHandoffTests","LiftReviewHistoryNativeTests"})
+                  if counts["Passed"]<27: sys.exit(1)
               if os.environ.get("IRL_COLLECTOR_MOVIE")=="1": expected.add("CollectorTurntableTests")
               if os.environ.get("IRL_MOVIE_JOURNEY")=="1": expected.add("CollectorTurntableJourneyTests")
               if os.environ.get("IRL_COLLECTOR_POSTER")=="1": expected.add("CollectorPosterTests")
