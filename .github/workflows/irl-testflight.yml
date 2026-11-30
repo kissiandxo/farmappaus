@@ -36,6 +36,11 @@ on:
         type: choice
         options: [full, recheck, release]
         default: full
+      action_scope:
+        description: Test first-hour touch actions or first-permission reminder delivery on a newly created iPhone
+        type: choice
+        options: [first-hour, notifications]
+        default: first-hour
       journal_scope:
         description: Journal acceptance scope for the simulator run
         type: choice
@@ -1745,6 +1750,7 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
+      IRL_ACTION_SCOPE: ${{ inputs.action_scope || 'first-hour' }}
       IRL_JOURNAL_SCOPE: ${{ inputs.journal_scope || 'full' }}
       IRL_AVATAR_SCOPE: ${{ inputs.avatar_scope || 'full' }}
       IRL_COMMIT: 39d7487f08697d59e48fcdae36b03ccb2e73b109
@@ -1789,7 +1795,7 @@ jobs:
           first_large=tuple("FirstHourLarge"+tab for tab in tabs)
           first_narrow=tuple("FirstHourNarrow"+tab for tab in tabs)
           if audit: labels=audit_standard+audit_large
-          if action: labels=first_standard+first_large
+          if action: labels=("FirstOptInMealRoute","RestNotificationReturn") if os.environ.get("IRL_ACTION_SCOPE")=="notifications" else first_standard+first_large
           if compact: labels=first_narrow
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
@@ -1839,6 +1845,7 @@ jobs:
                   else: continue
               elif compact and from_case("FirstHourJourneyTests/testFirstHourOnNarrowiPhone"): allowed_labels=first_narrow+("FirstHourNarrowStats",)
               elif audit and from_case("ScrolledRowAccessibilityTests/testContrastWithWorkoutSeasonalAndJournalRowsFullyOnscreen"): allowed_labels=("ScrolledTraining","ScrolledMissions","ScrolledAnalytics")
+              elif action and os.environ.get("IRL_ACTION_SCOPE")=="notifications" and from_case("ReminderDeliveryJourneyTests/testExplicitPermissionSchedulesMealAndRestAndTappingBothPreservesWorkout"): allowed_labels=labels
               elif audit and from_case("ReminderNavigationTests/testNotificationDenialAndSettingsRecoveryKeepTrackingAvailable"): allowed_labels=("ReminderMealRoute",)
               elif (action or audit) and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
               elif (action or audit) and from_case("FirstHourJourneyTests/testFirstHourAtAccessibilitySize"): allowed_labels=first_large
@@ -2236,6 +2243,9 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests)
               export IRL_CONVENIENCE_TESTS=1
             fi
+          elif [[ "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" == 'notifications' ]]; then
+            export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1 TEST_RUNNER_TRAIN4XP_NOTIFICATION_ALLOW=1
+            selection+=(-only-testing:ProjectIRLUITests/ReminderDeliveryJourneyTests/testExplicitPermissionSchedulesMealAndRestAndTappingBothPreservesWorkout)
           elif [[ "$IRL_TEST_MODE" == 'action-check' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtStandardWidth
                         -only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtAccessibilitySize)
@@ -2535,7 +2545,9 @@ jobs:
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
-          if sys.argv[2]=="action-check":
+          if sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="notifications":
+              if counts["Passed"]!=1 or sum(counts.values())!=1 or suites!={"ReminderDeliveryJourneyTests"}: sys.exit(1)
+          elif sys.argv[2]=="action-check":
               expected={"FirstHourJourneyTests"}
               if os.environ.get("IRL_EARNED_EDITION_ACTION")=="1": expected.add("EditionArchiveJourneyTests")
               if counts["Passed"]!=len(expected)+1 or sum(counts.values())!=counts["Passed"] or expected-suites: sys.exit(1)
