@@ -1728,6 +1728,10 @@ jobs:
           fi
           if [[ "$IRL_TEST_MODE" == 'journal-test' && -f NativeTests/MealReferenceBanana.jpg ]]; then
             xcrun simctl addmedia "$device" NativeTests/MealReferenceBanana.jpg
+            if [[ -f NativeTests/DrinkReferenceLabel.jpg && -f NativeTests/CaffeineScanVisionTests.swift && -f UITests/CaffeineScanJourneyTests.swift ]]; then
+              xcrun simctl addmedia "$device" NativeTests/DrinkReferenceLabel.jpg
+              export TEST_RUNNER_TRAIN4XP_CAFFEINE_FIXTURE=1
+            fi
             export TEST_RUNNER_TRAIN4XP_MEAL_FIXTURE=1
             xcrun simctl launch "$device" com.apple.mobileslideshow >/dev/null
           fi
@@ -1844,6 +1848,10 @@ jobs:
             if [[ -f NativeTests/WaterShortcutTests.swift && -f UITests/WaterBottleJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/WaterShortcutTests -only-testing:ProjectIRLUITests/WaterBottleJourneyTests)
               export IRL_BOTTLE_TESTS=1
+            fi
+            if [[ -f NativeTests/CaffeineScanVisionTests.swift && -f UITests/CaffeineScanJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/CaffeineScanVisionTests -only-testing:ProjectIRLUITests/CaffeineScanJourneyTests)
+              export IRL_CAFFEINE_SCAN_TESTS=1
             fi
             if [[ -f UITests/LiquidIngredientJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/LiquidIngredientJourneyTests)
@@ -2048,6 +2056,7 @@ jobs:
           if sys.argv[2]=="journal-test":
               expected={"MealRecognitionTests"}
               if os.environ.get("IRL_BOTTLE_TESTS")=="1": expected.update({"WaterShortcutTests","WaterBottleJourneyTests"})
+              if os.environ.get("IRL_CAFFEINE_SCAN_TESTS")=="1": expected.update({"CaffeineScanVisionTests","CaffeineScanJourneyTests"})
               if os.environ.get("IRL_LIQUID_FOOD_TESTS")=="1": expected.add("LiquidIngredientJourneyTests")
               if os.environ.get("IRL_NUTRITION_HISTORY")=="1": expected.add("NutritionHistoryJourneyTests")
               if os.environ.get("IRL_PROGRESS_PHOTOS")=="1": expected.update({"ProgressPhotoJourneyTests","ProgressPhotoTests"})
@@ -2167,6 +2176,7 @@ jobs:
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
               elif journal and from_case("ProgressPhotoJourneyTests/testReviewDateCompareCancelDeleteAndErasePrivateProgressCopies"): allowed_labels=("ProgressPhotoComparison",)
+              elif journal and from_case("CaffeineScanJourneyTests/testScannedDensitySurvivesBasisChangeAndRepeatedPortion"): allowed_labels=("CaffeinePhotoReview",)
               elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview",)
               elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
               else: continue
@@ -2213,6 +2223,7 @@ jobs:
           if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
+          if journal and "CaffeinePhotoReview" in chosen: labels=labels+("CaffeinePhotoReview",)
           if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
           if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
           if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
