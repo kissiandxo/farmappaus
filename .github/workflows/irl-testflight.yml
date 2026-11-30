@@ -744,7 +744,18 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/irl-source"
-          node Scripts/store-release/submit.mjs
+          # Processing can finish after the device upload job exits.
+          for attempt in $(seq 1 14); do
+            result=$(mktemp)
+            if node Scripts/store-release/submit.mjs >"$result" 2>&1; then cat "$result"; rm -f "$result"; exit 0; fi
+            if ! grep -Fq 'Apple has not confirmed that exact App Store eligible Train4XP 1.0 build' "$result"; then
+              cat "$result"; rm -f "$result"; exit 1
+            fi
+            rm -f "$result"
+            echo 'Waiting for Apple to validate the exact uploaded build.'
+            sleep 30
+          done
+          exit 1
       - name: Clean private store materials
         if: always()
         run: rm -rf "$RUNNER_TEMP/irl-source"
