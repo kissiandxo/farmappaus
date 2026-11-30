@@ -897,12 +897,34 @@ jobs:
             } catch(err) { console.log('Review submission stopped. '+err.message); process.exit(1); }
           }
           const advancedTestNotes=Number(e.BUILD_NUMBER)>=7
-            ? 'Start with Character. Open Character studio, choose your own face and physique photos, and review the fitted collectible figure. Check the close-up, rotate the figure and select a muscle. Save, reopen and try removing the likeness. Photo processing is on your iPhone. In Training, log a set and finish the workout to check the XP receipt. In Analytics, try a food photo and correct the identified food or portion before saving the macros. Log water and an energy drink, then review their separate history and XP. Feedback is welcome on the figure’s appearance, muscle selection, photo estimates and recovery after closing the app.'
+            ? "Open Character and drag the figure to spin it. Open the muscle map, tap a muscle, and compare its history. In Character studio, try a starter figure or use your own face and physique photos to fit a collectible on your iPhone.\n\nLog two sets in Training, finish the workout and reopen its XP receipt. Each eligible working set earns up to 5 XP. Beating an established lifting record can earn another 20 XP. Try changing the plates in your rack or planning warm-up targets.\n\nIn Analytics, open Macros and try a photo of one food. Check the suggested match, portion and macros before saving. In the water journal, the first entry each day can earn 5 XP. The energy drink journal tracks the amount you drank and the caffeine on the label.\n\nPlease send TestFlight feedback if a figure part looks wrong at a particular angle, a food suggestion misses, or a saved workout changes after reopening. Include your iPhone model, iOS version and what you tapped. You can describe the issue without sending personal photos or health records."
             : Number(e.BUILD_NUMBER)>=6
             ? 'Open Analytics and log an energy drink using its label. Try multiple servings, a drink with no caffeine value, and editing or deleting an entry. Check the daily caffeine total and history. Log water and check your hydration reward and XP receipt. In the character studio, use face and physique photos, fit and save the character, rotate it and highlight muscles. Both journals and character photos stay on the device.'
             : Number(e.BUILD_NUMBER)>=5
             ? 'Create a photo avatar from the character muscle map. Choose a face photo and a physique photo, review the likeness and shape, then save. Rotate to view the side and back. Select different muscle groups to check the outlines and highlights. Reopen the app to check persistence, then remove the avatar. Processing takes place on the iPhone.'
             : 'Log a working set and finish the workout to bank 5 XP. Beat a previous strength record to earn a 20 XP bonus. Check the itemized workout receipt. If a set has inconsistent numbers, try the correction prompt. Rotate your character and compare earned appearances. Under Training, open Lift leaderboards to preview a private submission. Under Analytics, open Macros to review a food photo and portion. Tracking reminders are optional.';
+          async function saveAndVerifyBetaNotes(locale,text) {
+            const path='builds/'+valid.id+'/betaBuildLocalizations';
+            async function read() {
+              const rows=(await api(path,{limit:200,'fields[betaBuildLocalizations]':'locale,whatsNew'})).data.filter(r=>r.attributes.locale===locale);
+              if (rows.length>1) throw Error('Multiple localized notes found for the selected build.');
+              return rows[0];
+            }
+            const old=await read();
+            if (old && old.attributes.whatsNew!==text) await api('betaBuildLocalizations/'+old.id,{},'PATCH',{type:'betaBuildLocalizations',id:old.id,attributes:{whatsNew:text}});
+            if (!old) {
+              try { await api('betaBuildLocalizations',{},'POST',{type:'betaBuildLocalizations',attributes:{locale,whatsNew:text},relationships:{build:{data:{type:'builds',id:valid.id}}}}); }
+              catch (err) { if(!err.message.includes('HTTP 409')) throw err; }
+            }
+            for (let attempt=0;attempt<4;attempt++) {
+              if ((await read())?.attributes.whatsNew===text) {
+                console.log('Verified localized TestFlight testing notes in Apple for '+locale+' iOS '+e.IRL_MARKETING_VERSION+' ('+e.BUILD_NUMBER+').');
+                return;
+              }
+              if (attempt<3) await new Promise(resolve=>setTimeout(resolve,2000));
+            }
+            throw Error('Apple did not return the approved testing notes for this exact build.');
+          }
           if (e.INVITE_TESTERS==='true') {
             const targets=JSON.parse(e.INVITE_TARGETS||'null');
             if (!Array.isArray(targets) || !targets.length || targets.length>10) throw Error('Missing private tester request.');
@@ -1037,9 +1059,7 @@ jobs:
             }
             if (e.IRL_MARKETING_VERSION==='1.0' && !targets.some(t=>t.sharedReferenceApps)) {
               const attrs={whatsNew:Number(e.BUILD_NUMBER)>=3 ? advancedTestNotes : 'Rotate the character on the dashboard and muscle map, choose a body appearance, and tap a muscle. In Analytics → Macros, take or choose a food photo, check the suggested ingredients and portions, then save a meal. In Profile, opt in to a workout, macro or recovery reminder and check that tapping it opens the right log.'};
-              const loc=(await all('builds/'+valid.id+'/betaBuildLocalizations')).find(l=>l.attributes.locale==='en-AU');
-              if (loc && loc.attributes.whatsNew!==attrs.whatsNew) await api('betaBuildLocalizations/'+loc.id,{},'PATCH',{type:'betaBuildLocalizations',id:loc.id,attributes:attrs});
-              if (!loc) await api('betaBuildLocalizations',{},'POST',{type:'betaBuildLocalizations',attributes:{locale:'en-AU',...attrs},relationships:{build:{data:{type:'builds',id:valid.id}}}});
+              await saveAndVerifyBetaNotes('en-AU',attrs.whatsNew);
             }
             const groups=await all('apps/'+e.APP_ID+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup'});
             const group=groups.find(g=>g.attributes.isInternalGroup && g.attributes.name==='IRL Internal');
@@ -1220,10 +1240,7 @@ jobs:
           }
           const locale='en-AU';
           const whatToTest=e.IRL_MARKETING_VERSION==='1.0' && Number(e.BUILD_NUMBER)>=3 ? advancedTestNotes : 'Create a character, log and finish a workout, then check the XP receipt and daily missions. Try resuming a saved session and reviewing the weekly report. Apple Health is optional.';
-          const existing=(await api('builds/'+valid.id+'/betaBuildLocalizations')).data.find(x=>x.attributes.locale===locale);
-          if (existing) await api('betaBuildLocalizations/'+existing.id,{},'PATCH',{type:'betaBuildLocalizations',id:existing.id,attributes:{whatsNew:whatToTest}});
-          else await api('betaBuildLocalizations',{},'POST',{type:'betaBuildLocalizations',attributes:{locale,whatsNew:whatToTest},relationships:{build:{data:{type:'builds',id:valid.id}}}});
-          console.log('Verified build; beta testing notes saved.');
+          await saveAndVerifyBetaNotes(locale,whatToTest);
           try {
             const detail = await api('builds/'+valid.id+'/buildBetaDetail');
             const internal=detail.data?.attributes?.internalBuildState;
