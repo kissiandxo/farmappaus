@@ -1470,7 +1470,7 @@ jobs:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test') && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 38
     permissions: {}
     env:
@@ -1633,11 +1633,15 @@ jobs:
               ids=[str(group.get(k,"")) for k in ("testIdentifier","testIdentifierURL")]
               test="StoreFeatureJourneyTests/testCaptureReleaseFeatures" if store else "CharacterJourneyTests/testOptionalHealthAndFiveDestinations"
               if avatar: test="PhotoAvatarRenderTests/testRenderCharacterTurntable"
-              if not any(re.search(r"(?:^|/)"+test+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids): continue
+              def from_case(case):
+                  return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
+              if from_case(test): allowed_labels=labels
+              elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio",)
+              else: continue
               for att in group.get("attachments",[]):
                   if att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot"): continue
                   name=str(att.get("suggestedHumanReadableName",""))
-                  matches=[label for label in labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
+                  matches=[label for label in allowed_labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
                   if len(matches)!=1: continue
                   fname=att.get("exportedFileName","")
                   if not fname or pathlib.Path(fname).name!=fname: raise SystemExit("Invalid exported file name")
@@ -1648,6 +1652,7 @@ jobs:
                   chosen[label]=src
           missing=[label for label in labels if label not in chosen]
           if missing: raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
+          if avatar and "StorePhotoStudio" in chosen: labels=labels+("StorePhotoStudio",)
           for label in labels:
               src=chosen[label]; dest=screens/(label+".png")
               if not (0 < src.stat().st_size <= 40*1024*1024): raise SystemExit("Unexpected screen size")
@@ -1674,7 +1679,7 @@ jobs:
           prefix=b"IRLQA001"+struct.pack(">I",len(wrapped))+wrapped
           tag=hmac.digest(mac,prefix+encrypted,"sha256")
           (w/"screens.irlqa").write_bytes(prefix+tag+encrypted)
-          print("Encrypted five iPhone screen captures. Recipient fingerprint (SHA-256):",hashlib.sha256(pub).hexdigest())
+          print(f"Encrypted {len(labels)} iPhone captures. Recipient fingerprint (SHA-256):",hashlib.sha256(pub).hexdigest())
           PY
       - name: Upload encrypted principal-screen captures
         if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
