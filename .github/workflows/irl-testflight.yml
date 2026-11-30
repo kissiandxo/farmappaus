@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing]
         default: prepare
       existing_build:
         description: Exact build number to check for verify-existing
@@ -19,7 +19,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: ${{ (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -283,14 +283,15 @@ jobs:
 
   processing:
     needs: [prepare, build]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing')
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - name: Verify Apple processing and set beta testing notes
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
-          BUILD_NUMBER: ${{ inputs.operation == 'verify-existing' && inputs.existing_build || needs.prepare.outputs.number }}
+          INSPECT_ONLY: ${{ inputs.operation == 'inspect-existing' }}
+          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing') && inputs.existing_build || needs.prepare.outputs.number }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
@@ -384,8 +385,10 @@ jobs:
               try {
                 const upload = await inspectBuildUploads(api,e.APP_ID,'0.1.0',e.BUILD_NUMBER);
                 for (const msg of upload.messages) if (!reported.has(msg)) { console.log(msg); reported.add(msg); }
-              } catch { /* The exact builds query remains authoritative. */ }
+                if (e.INSPECT_ONLY==='true' && upload.messages.length===0) console.log('Apple delivery lookup returned no matching upload.');
+              } catch (err) { if (e.INSPECT_ONLY==='true') throw err; }
             }
+            if (e.INSPECT_ONLY==='true') process.exit(0);
             if (state==='VALID') { valid=item; break; }
             if (state==='FAILED' || state==='INVALID') throw Error('Apple rejected the build during processing.');
             await delay(30000);
