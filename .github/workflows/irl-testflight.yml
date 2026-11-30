@@ -1718,7 +1718,7 @@ jobs:
               export IRL_KIT_TESTS=1
             fi
             if [[ -f NativeTests/TrainingDraftPersistenceTests.swift ]]; then
-              selection+=(-only-testing:ProjectIRLTests/TrainingDraftPersistenceTests)
+              selection+=(-only-testing:ProjectIRLTests/TrainingDraftPersistenceTests -only-testing:ProjectIRLTests/GamePersistenceTests -only-testing:ProjectIRLTests/PhotoAvatarVaultTests)
               export IRL_TRAINING_DRAFT_TESTS=1
             fi
             if [[ -f NativeTests/TrainingRoutinePersistenceTests.swift && -f UITests/TrainingRoutineBuilderJourneyTests.swift ]]; then
@@ -1878,7 +1878,7 @@ jobs:
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
               if os.environ.get("IRL_BREAK_TESTS")=="1": expected.add("TrainingBreakJourneyTests")
               if os.environ.get("IRL_FINISH_TESTS")=="1": expected.add("FigureFinishJourneyTests")
-              if os.environ.get("IRL_TRAINING_DRAFT_TESTS")=="1": expected.add("TrainingDraftPersistenceTests")
+              if os.environ.get("IRL_TRAINING_DRAFT_TESTS")=="1": expected.update({"TrainingDraftPersistenceTests","GamePersistenceTests","PhotoAvatarVaultTests"})
               if os.environ.get("IRL_ROUTINE_BUILDER_TESTS")=="1": expected.update({"TrainingRoutinePersistenceTests","TrainingRoutineBuilderJourneyTests"})
               if os.environ.get("IRL_KIT_TESTS")=="1": expected.update({"CollectorKitSceneTests","KitCollectionJourneyTests"})
               if os.environ.get("IRL_MEAL_COPY_TESTS")=="1": expected.add("MealCopyJourneyTests")
@@ -1960,6 +1960,16 @@ jobs:
               if journal: test="EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"
               def from_case(case):
                   return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
+              if training and from_case("TrainingDraftPersistenceTests/testMeasureNativeYearEndSetPersistence"):
+                  for att in group.get("attachments",[]):
+                      label=str(att.get("suggestedHumanReadableName",""))
+                      filename=str(att.get("exportedFileName",""))
+                      src=exports/filename
+                      if not re.fullmatch(r"TrainingPersistenceBenchmark(?:[_. -].*)?",label) or not filename or pathlib.Path(filename).name!=filename: continue
+                      if src.is_symlink() or not src.is_file() or not (0<src.stat().st_size<2048): continue
+                      for line in src.read_text(errors="ignore").splitlines():
+                          if re.fullmatch(r"(?:Whole journal|Active workout) p50=[0-9.]+ p95=[0-9.]+ encoded_bytes=[0-9]+",line):
+                              print("Synthetic persistence benchmark:",line)
               if training:
                   if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
                   elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
