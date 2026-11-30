@@ -1680,6 +1680,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
           elif [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
             selection+=(-only-testing:ProjectIRLTests/WorkoutLiveActivityTests -only-testing:ProjectIRLUITests/WorkoutLiveRouteJourneyTests)
+            if [[ -f UITests/RoutineJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/RoutineJourneyTests)
+              export IRL_ROUTINE_TESTS=1
+            fi
             if [[ -f UITests/TrainingConvenienceJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests)
               export IRL_CONVENIENCE_TESTS=1
@@ -1763,6 +1767,7 @@ jobs:
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
+              if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
               if os.environ.get("IRL_CONVENIENCE_TESTS")=="1": expected.add("TrainingConvenienceJourneyTests")
               if missing:=expected-suites: print("Missing passing training suites:",", ".join(sorted(missing))); sys.exit(1)
               if sum(counts.values())!=counts["Passed"]: sys.exit(1)
