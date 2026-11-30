@@ -1,12 +1,14 @@
 name: IRL TestFlight
 on:
+  schedule:
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       operation:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-assets, store-test]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-metadata, store-assets, store-test]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -44,12 +46,192 @@ env:
     -----END PUBLIC KEY-----
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || inputs.operation == 'store-test' && format('irl-store-test-{0}', github.sha) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || inputs.operation == 'store-test' && format('irl-store-test-{0}', github.sha) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
+  beta-followup:
+    if: github.repository == 'kissiandxo/farmappaus' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (inputs.operation == 'beta-followup' && inputs.marketing_version == '1.0'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Check for an unexpired request from this release workflow
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          gh api --method GET --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=train4xp-external-beta-followup-v1 -f per_page=100 > "$RUNNER_TEMP/irl-pending-artifacts.json"
+          node --input-type=module <<'JS'
+          import {readFileSync,appendFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const e=process.env,markers=[];
+          const rows=JSON.parse(readFileSync(e.RUNNER_TEMP+'/irl-pending-artifacts.json')).flatMap(p=>p.artifacts);
+          for (const a of rows) {
+            const w=a.workflow_run;
+            if(a.name!=='train4xp-external-beta-followup-v1' || a.expired || !w || String(w.head_repository_id)!==e.REPO_ID ||
+                String(w.repository_id)!==e.REPO_ID || w.head_branch!=='main' || !(Date.parse(a.expires_at)>Date.now())) continue;
+            const run=JSON.parse(execFileSync('gh',['api','repos/'+e.GITHUB_REPOSITORY+'/actions/runs/'+Number(w.id)],{encoding:'utf8'}));
+            if(run.path==='.github/workflows/irl-testflight.yml' && run.event==='workflow_dispatch' && run.head_repository?.full_name===e.GITHUB_REPOSITORY) markers.push(a.id);
+          }
+          appendFileSync(e.GITHUB_OUTPUT,'active='+(e.EVENT==='workflow_dispatch'||markers.length>0)+'\nmarkers='+JSON.stringify(markers)+'\n');
+          console.log(markers.length+' pending verified TestFlight request(s).');
+          JS
+      - name: Read Apple review receipts and follow the selected private build
+        if: steps.gate.outputs.active == 'true'
+        id: beta
+        env:
+          EXPECTED: ${{ inputs.existing_build }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import {sign} from 'node:crypto';
+          import {appendFileSync} from 'node:fs';
+          import {setTimeout as delay} from 'node:timers/promises';
+          const e=process.env;
+          const raw = e.ASC_KEY_P8.trim();
+          const key = raw.startsWith('-----BEGIN') ? raw : Buffer.from(raw, 'base64').toString();
+          const enc = x => Buffer.from(JSON.stringify(x)).toString('base64url');
+          async function api(path, query={}, method='GET', data) {
+            const now = Math.floor(Date.now()/1000);
+            const msg = enc({alg:'ES256',kid:e.ASC_KEY_ID,typ:'JWT'}) + '.' +
+              enc({iss:e.ASC_ISSUER_ID,iat:now,exp:now+300,aud:'appstoreconnect-v1'});
+            const token = msg+'.'+sign('sha256',Buffer.from(msg),{key,dsaEncoding:'ieee-p1363'}).toString('base64url');
+            const url = new URL('/v1/'+path,'https://api.appstoreconnect.apple.com');
+            url.search = new URLSearchParams(query);
+            for (let attempt=1; attempt<=3; attempt++) {
+              const res = await fetch(url,{method,redirect:'error',headers:{
+                Authorization:'Bearer '+token,'Content-Type':'application/json'},body:data?JSON.stringify({data}):undefined});
+              if (res.ok) return res.status===204 ? {} : await res.json();
+              if (attempt<3 && method==='GET' && (res.status===429 || res.status>=500)) { await delay(5000*attempt); continue; }
+              const error = await res.json().catch(()=>({}));
+              const codes=(error.errors||[]).map(x=>String(x.code||'').replace(/[^A-Za-z0-9_.-]/g,'')).slice(0,4).join(', ');
+              const problem=Error('Apple returned HTTP '+res.status+' '+codes+' for '+path);
+              problem.appleDetails=(error.errors||[]).map(x=>String(x.detail||''));
+              throw problem;
+            }
+          }
+          async function followUp(api, {minimum=3, expected='', now=Date.now(), log=console.log}) {
+            const version='1.0', bundle='au.kissiandxo.projectirl';
+            const out=(status,message)=>{log(message);return status;};
+            async function all(path,q={}) {
+              const rows=[],seen=new Set();let cursor;
+              do {
+                const p=await api(path,{...q,limit:'200',...(cursor?{cursor}:{})});
+                rows.push(...p.data);
+                cursor=p.links?.next ? new URL(p.links.next).searchParams.get('cursor') : null;
+                if(p.links?.next && (!cursor || seen.has(cursor))) throw Error('Incomplete Apple pagination.');
+                seen.add(cursor);
+              } while(cursor);
+              return rows;
+            }
+            const apps=await all('apps',{'filter[bundleId]':bundle,'fields[apps]':'bundleId'});
+            if(apps.length!==1 || apps[0].attributes.bundleId!==bundle) throw Error('Train4XP identity unconfirmed.');
+            const app=apps[0].id;
+            const ver=(await all('apps/'+app+'/appStoreVersions',{'filter[platform]':'IOS','filter[versionString]':version,'fields[appStoreVersions]':'versionString,platform'}))
+              .filter(v=>v.attributes.versionString===version && v.attributes.platform==='IOS');
+            if(ver.length!==1) throw Error('The exact iOS marketing version is unavailable.');
+            const selection=async()=>(await api('appStoreVersions/'+ver[0].id+'/build',{'fields[builds]':'version,expired,expirationDate,processingState'})).data;
+            const item=await selection();
+            if(!item) return out('wait','No build is currently selected.');
+            const number=item.attributes.version,id=item.id;
+            if(!/^[1-9][0-9]{0,3}$/.test(number) || Number(number)<minimum || (expected && String(expected)!==number))
+              return out('wait','The selected build does not match the requested release.');
+            if(item.attributes.expired || !(Date.parse(item.attributes.expirationDate)>now)) return out('stop','The selected build has expired.');
+            if(item.attributes.processingState!=='VALID') return out('wait','Selected build is still processing.');
+            const detail=async()=>(await api('builds/'+id+'/buildBetaDetail')).data.attributes;
+            const status=await detail();
+            log('Selected Train4XP iOS 1.0 ('+number+'). External state '+status.externalBuildState+'. Automatic notification '+status.autoNotifyEnabled+'.');
+            const groups=await all('apps/'+app+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds'});
+            const g=groups.filter(g=>g.attributes.name==='IRL '+version+' Build '+number+' Invitations' &&
+              g.attributes.isInternalGroup===false && !g.attributes.publicLinkEnabled && !g.attributes.hasAccessToAllBuilds);
+            if(g.length!==1) return out('wait','The selected build has no uniquely verified private external group yet.');
+            const group='betaGroups/'+g[0].id;
+            const groupBuilds=await all(group+'/builds',{'fields[builds]':'version'});
+            if(groupBuilds.length!==1 || groupBuilds[0].id!==id) return out('wait','The private group does not have only the selected build.');
+            const members=await api(group+'/betaTesters',{limit:'1','fields[betaTesters]':'state'});
+            if(!members.data.length) return out('wait','The selected private group has no assigned tester.');
+            if(status.externalBuildState==='IN_BETA_TESTING') return out('done','External testing is active on the verified private group.');
+            if(['BETA_REJECTED','EXPIRED','NOT_APPLICABLE','PROCESSING_EXCEPTION'].includes(status.externalBuildState))
+              return out('stop','Apple reported a terminal state: '+status.externalBuildState+'.');
+            if(!status.autoNotifyEnabled) return out('stop','Automatic tester notification is disabled. Review private distribution before continuing.');
+            if(status.externalBuildState!=='READY_FOR_BETA_SUBMISSION') return out('wait','Waiting for Apple to advance the selected external build.');
+            const builds=await all('builds',{'filter[app]':app,'fields[builds]':'version,preReleaseVersion',include:'preReleaseVersion','fields[preReleaseVersions]':'version,platform'});
+            const train=await all('builds',{'filter[app]':app,'filter[preReleaseVersion.platform]':'IOS','filter[preReleaseVersion.version]':version,'fields[builds]':'version'});
+            const inTrain=new Set(train.map(b=>b.id));
+            if(!inTrain.has(id)) throw Error('The selected build is absent from the exact iOS train.');
+            const appBuildIDs=[...new Set(builds.map(b=>b.id))];
+            let recent=0;
+            for(let index=0;index<appBuildIDs.length;index+=40) {
+              const batch=appBuildIDs.slice(index,index+40);
+              const reviews=await all('betaAppReviewSubmissions',{'filter[build]':batch.join(','),'fields[betaAppReviewSubmissions]':'betaReviewState,submittedDate,build',include:'build','fields[builds]':'version'});
+              for(const review of reviews) {
+                const linked=review.relationships?.build?.data?.id;
+                if(!batch.includes(linked)) throw Error('Apple did not identify the build of a filtered beta review.');
+                const state=review.attributes.betaReviewState,submitted=Date.parse(review.attributes.submittedDate);
+                if(!Number.isFinite(submitted)) throw Error('Apple did not return a valid beta submission date.');
+                if(submitted>=now-24*60*60*1000) recent++;
+                if(inTrain.has(linked) && ['WAITING_FOR_REVIEW','IN_REVIEW'].includes(state)) {
+                  const blocking=train.find(b=>b.id===linked);
+                  return out('wait','Apple receipt: iOS 1.0 ('+blocking.attributes.version+') is '+state+'. No submission sent.');
+                }
+              }
+            }
+            if(recent>=6) return out('wait','Apple already received six beta submissions for this app in the last 24 hours.');
+            // Re-read the selected build and external state immediately before the sole permitted mutation.
+            if((await selection())?.id!==id || (await detail()).externalBuildState!=='READY_FOR_BETA_SUBMISSION')
+              return out('wait','Selection or external state changed before submit.');
+            let posted;
+            try {
+              posted=(await api('betaAppReviewSubmissions',{},'POST',{type:'betaAppReviewSubmissions',relationships:{build:{data:{type:'builds',id}}}})).data;
+            } catch(err) {
+              if(err.message.includes('ANOTHER_BUILD_IN_REVIEW') || err.message.includes('HTTP 429'))
+                return out('wait','Apple deferred external review. The next check will read the queue again.');
+              const fresh=await detail();
+              if(fresh.externalBuildState==='READY_FOR_BETA_SUBMISSION') {
+                if(/HTTP 4(?!29)\d{2}/.test(err.message)) return out('stop','Apple declined the external submission: '+err.message.replace(/ for .+$/,'')+'.');
+                throw err;
+              }
+            }
+            const receipt=(await api('builds/'+id+'/betaAppReviewSubmission')).data;
+            if(!receipt?.id || (posted && posted.id!==receipt.id)) throw Error('The build-specific submission receipt is unconfirmed.');
+            log('Verified external review receipt for iOS 1.0 ('+number+'): '+receipt.attributes.betaReviewState+'.');
+            return 'wait';
+          }
+          const result=await followUp(api,{expected:e.EXPECTED||''});
+          appendFileSync(e.GITHUB_OUTPUT,'outcome='+result+'\n');
+          if(result==='wait') appendFileSync(e.RUNNER_TEMP+'/irl-beta-followup.txt','Train4XP private external review follow-up.\n');
+          JS
+      - name: Retain an explicit request for up to fourteen days
+        if: github.event_name == 'workflow_dispatch' && steps.beta.outputs.outcome == 'wait' && steps.gate.outputs.markers == '[]'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: train4xp-external-beta-followup-v1
+          path: ${{ runner.temp }}/irl-beta-followup.txt
+          retention-days: 14
+          if-no-files-found: error
+      - name: Retire this follow-up after distribution or a terminal Apple response
+        if: steps.beta.outputs.outcome == 'done' || steps.beta.outputs.outcome == 'stop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_MARKERS: ${{ steps.gate.outputs.markers }}
+        run: |
+          set -euo pipefail
+          for id in $(jq -r '.[] | numbers' <<< "$VERIFIED_MARKERS"); do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
+      - name: Flag a terminal response for the release owner
+        if: steps.beta.outputs.outcome == 'stop'
+        run: exit 1
+
   prepare:
-    if: github.ref == 'refs/heads/main' && github.repository == 'kissiandxo/farmappaus'
+    if: github.event_name == 'workflow_dispatch' && inputs.operation != 'beta-followup' && github.ref == 'refs/heads/main' && github.repository == 'kissiandxo/farmappaus'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -327,6 +509,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Verify Apple processing and set beta testing notes
+        id: result
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
           STORE_ACTION: ${{ inputs.operation == 'store-status' && inputs.operation || '' }}
@@ -791,6 +974,17 @@ jobs:
               const detail=(await api('builds/'+valid.id+'/buildBetaDetail')).data;
               const state=detail.attributes.externalBuildState;
               console.log('External build state: '+state+'; automatic notifications: '+detail.attributes.autoNotifyEnabled);
+              if (e.IRL_MARKETING_VERSION==='1.0' && Number(e.BUILD_NUMBER)>=3 && !['IN_BETA_TESTING','BETA_REJECTED','EXPIRED','NOT_APPLICABLE'].includes(state)) {
+                appendFileSync(e.RUNNER_TEMP+'/irl-beta-followup.txt','Verified private TestFlight group for Train4XP 1.0 ('+e.BUILD_NUMBER+').\n');
+                appendFileSync(e.GITHUB_OUTPUT,'external_followup=true\n');
+                if (state==='READY_FOR_BETA_SUBMISSION') {
+                  const queue=await all('builds',{'filter[app]':e.APP_ID,'filter[preReleaseVersion.version]':'1.0',
+                    'filter[preReleaseVersion.platform]':'IOS','filter[betaAppReviewSubmission.betaReviewState]':'WAITING_FOR_REVIEW,IN_REVIEW','fields[builds]':'version'});
+                  console.log(queue.length ? 'Verified private-group membership. External availability pending because another build is in review. The follow-up will recheck Apple.' :
+                    'Verified private-group membership. External availability pending. The follow-up will check the selected build and daily submission limit.');
+                } else console.log('Verified private-group membership. External availability pending Apple state '+state+'.');
+                process.exit(0);
+              }
               if (targets.some(t=>t.sharedReferenceApps)) process.exit(0);
               if (state==='READY_FOR_BETA_SUBMISSION') {
                 const review=(await api('apps/'+e.APP_ID+'/betaAppReviewDetail',{'fields[betaAppReviewDetails]':'contactFirstName,contactLastName,contactEmail,contactPhone,notes,demoAccountRequired'})).data;
@@ -815,7 +1009,9 @@ jobs:
                   console.log('Apple accepted external review submission: '+sub.attributes.betaReviewState);
                 } catch(err) {
                   const after=(await api('builds/'+valid.id+'/buildBetaDetail')).data.attributes.externalBuildState;
-                  if (!missing.length && loc?.attributes.feedbackEmail && after===state) throw err;
+                  if (err.message.includes('ANOTHER_BUILD_IN_REVIEW')) {
+                    console.log('Private-group membership verified. External availability pending review of another build.');
+                  } else if (!missing.length && loc?.attributes.feedbackEmail && after===state) throw err;
                   console.log('External review submission response: '+err.message.replace(/for .+$/,'')+'; Apple state: '+after);
                 }
               }
@@ -852,6 +1048,15 @@ jobs:
             if (typeof internal==='string' && /^[A-Z_]+$/.test(internal)) console.log('Internal testing state: '+internal);
           } catch { /* Build and notes are already verified. */ }
           JS
+
+      - name: Arm the bounded external beta follow-up for a verified private group
+        if: always() && steps.result.outputs.external_followup == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: train4xp-external-beta-followup-v1
+          path: ${{ runner.temp }}/irl-beta-followup.txt
+          retention-days: 14
+          if-no-files-found: error
 
   store-submit:
     needs: prepare
