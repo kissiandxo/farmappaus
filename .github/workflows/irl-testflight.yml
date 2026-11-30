@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, external-review]
         default: prepare
       refresh_invitation:
         description: Ask Apple to send an app-specific email to the selected internal testers
@@ -295,19 +295,20 @@ jobs:
 
   processing:
     needs: [prepare, build]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers')
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'external-review')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - name: Verify Apple processing and set beta testing notes
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
+          EXTERNAL_REVIEW: ${{ inputs.operation == 'external-review' }}
           REFRESH_INVITATION: ${{ inputs.refresh_invitation }}
           INVITE_TESTERS: ${{ inputs.operation == 'invite-testers' }}
           INVITE_TARGETS: ${{ inputs.operation == 'invite-testers' && secrets.IRL_INVITE_TARGETS || '' }}
           PREPARE_GROUP: ${{ inputs.operation == 'internal-group' }}
           INSPECT_ONLY: ${{ inputs.operation == 'inspect-existing' }}
-          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers') && inputs.existing_build || needs.prepare.outputs.number }}
+          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'external-review') && inputs.existing_build || needs.prepare.outputs.number }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
@@ -431,6 +432,68 @@ jobs:
           const link='https://appstoreconnect.apple.com/apps/'+e.APP_ID+'/testflight/ios/'+valid.id;
           appendFileSync(e.GITHUB_STEP_SUMMARY,'Verified [IRL 0.1.0 ('+e.BUILD_NUMBER+')]('+link+') in TestFlight.\n');
           console.log('Verified IRL TestFlight build '+e.BUILD_NUMBER+': '+link);
+          if (e.EXTERNAL_REVIEW==='true') {
+            try {
+              const detail=async()=> (await api('builds/'+valid.id+'/buildBetaDetail')).data;
+              const current=await detail();
+              const externalState=current.attributes.externalBuildState;
+              console.log('Apple external beta state: '+externalState);
+              if (externalState!=='READY_FOR_BETA_SUBMISSION') process.exit(0);
+              const fields=['contactFirstName','contactLastName','contactEmail','contactPhone'];
+              const apps=await api('apps',{'filter[bundleId]':'au.farmdirect.app','fields[apps]':'bundleId,primaryLocale'});
+              const farm=apps.data.find(x=>x.attributes.bundleId==='au.farmdirect.app');
+              if (!farm || farm.id===e.APP_ID) throw Error('Farm Direct source app unavailable.');
+              const src='apps/'+farm.id, dest='apps/'+e.APP_ID;
+              const targetApp=(await api(dest,{'fields[apps]':'bundleId,primaryLocale'})).data;
+              if (targetApp.attributes.bundleId!=='au.kissiandxo.projectirl') throw Error('Unexpected target app.');
+              const target=(await api(dest+'/betaAppReviewDetail',{'fields[betaAppReviewDetails]':fields.concat(['demoAccountRequired','notes']).join(',')})).data;
+              const source=(await api(src+'/betaAppReviewDetail',{'fields[betaAppReviewDetails]':fields.join(',')})).data.attributes;
+              const completeContact=obj=>fields.every(k=>typeof obj?.[k]==='string' && obj[k].trim().length);
+              let contact=source;
+              if (!completeContact(source)) {
+                const versions=await api(src+'/appStoreVersions',{'filter[platform]':'IOS','fields[appStoreVersions]':'versionString,createdDate',limit:'50'});
+                for (const version of versions.data.sort((a,b)=>(b.attributes.createdDate||'').localeCompare(a.attributes.createdDate||''))) {
+                  try {
+                    const candidate=(await api('appStoreVersions/'+version.id+'/appStoreReviewDetail',{'fields[appStoreReviewDetails]':fields.join(',')})).data.attributes;
+                    if (completeContact(candidate)) {contact=candidate; break;}
+                  } catch(err) { if (!/HTTP (404|409)/.test(err.message)) throw err; }
+                }
+              }
+              const locale=targetApp.attributes.primaryLocale;
+              const locales=async(app)=> (await api(app+'/betaAppLocalizations',{'fields[betaAppLocalizations]':'locale,feedbackEmail,description',limit:'200'})).data;
+              const srcLoc=await locales(src), dstLoc=(await locales(dest)).find(l=>l.attributes.locale===locale);
+              const emails=srcLoc.filter(l=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(l.attributes.feedbackEmail||''));
+              const chosen=[farm.attributes.primaryLocale,locale].map(loc=>emails.find(l=>l.attributes.locale===loc)).find(Boolean) ||
+                (new Set(emails.map(l=>l.attributes.feedbackEmail.trim().toLowerCase())).size===1 ? emails[0] : null);
+              if (!dstLoc) throw Error('IRL primary beta localization missing.');
+              if (!dstLoc.attributes.feedbackEmail && chosen) {
+                await api('betaAppLocalizations/'+dstLoc.id,{},'PATCH',{type:'betaAppLocalizations',id:dstLoc.id,attributes:{feedbackEmail:chosen.attributes.feedbackEmail}});
+              }
+              if (completeContact(target.attributes) || completeContact(contact)) {
+                const attrs={demoAccountRequired:false};
+                for (const field of fields) attrs[field]=target.attributes[field]||contact[field];
+                attrs.notes=target.attributes.notes||'IRL works offline with no account. Create a character, log a set in Training, and finish the workout to see earned XP and daily mission progress. Apple Health is optional and read-only.';
+                await api('betaAppReviewDetails/'+target.id,{},'PATCH',{type:'betaAppReviewDetails',id:target.id,attributes:attrs});
+              }
+              const saved=(await api(dest+'/betaAppReviewDetail',{'fields[betaAppReviewDetails]':fields.join(',')})).data.attributes;
+              const feedback=(await locales(dest)).find(l=>l.attributes.locale===locale)?.attributes.feedbackEmail;
+              const missing=fields.filter(f=>!String(saved[f]||'').trim());
+              console.log('Verified IRL review contact fields: '+(missing.length ? 'missing '+missing.join(', ') : 'complete')+'. Tester feedback email: '+(feedback?'configured':'missing')+'.');
+              if (missing.length || !feedback) throw Error('Farm Direct does not supply all required values.');
+              let submission;
+              try {
+                submission=(await api('betaAppReviewSubmissions',{},'POST',{type:'betaAppReviewSubmissions',relationships:{build:{data:{type:'builds',id:valid.id}}}})).data;
+              } catch(err) {
+                const refreshed=await detail();
+                if (refreshed.attributes.externalBuildState==='READY_FOR_BETA_SUBMISSION') throw err;
+              }
+              const receipt=(await api('builds/'+valid.id+'/betaAppReviewSubmission')).data;
+              if (!receipt.id || submission && receipt.id!==submission.id) throw Error('Apple review receipt unconfirmed.');
+              const after=await detail();
+              console.log('Verified Apple beta review submission: '+receipt.attributes.betaReviewState+'. External build state: '+after.attributes.externalBuildState+'. Automatic tester notification: '+after.attributes.autoNotifyEnabled+'.');
+              process.exit(0);
+            } catch(err) { console.log('Review submission stopped. '+err.message); process.exit(1); }
+          }
           if (e.INVITE_TESTERS==='true') {
             const targets=JSON.parse(e.INVITE_TARGETS||'null');
             if (!Array.isArray(targets) || !targets.length || targets.length>10) throw Error('Missing private tester request.');
