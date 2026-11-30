@@ -1859,6 +1859,10 @@ jobs:
               selection+=(-only-testing:ProjectIRLTests/CaffeineScanVisionTests -only-testing:ProjectIRLUITests/CaffeineScanJourneyTests)
               export IRL_CAFFEINE_SCAN_TESTS=1
             fi
+            if [[ -f UITests/MealPrepJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/MealPrepJourneyTests)
+              export IRL_MEAL_PREP_TESTS=1
+            fi
             if [[ -f UITests/LiquidIngredientJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/LiquidIngredientJourneyTests)
               export IRL_LIQUID_FOOD_TESTS=1
@@ -2064,6 +2068,7 @@ jobs:
               expected={"MealRecognitionTests"}
               if os.environ.get("IRL_BOTTLE_TESTS")=="1": expected.update({"WaterShortcutTests","WaterBottleJourneyTests"})
               if os.environ.get("IRL_CAFFEINE_SCAN_TESTS")=="1": expected.update({"CaffeineScanVisionTests","CaffeineScanJourneyTests"})
+              if os.environ.get("IRL_MEAL_PREP_TESTS")=="1": expected.add("MealPrepJourneyTests")
               if os.environ.get("IRL_LIQUID_FOOD_TESTS")=="1": expected.add("LiquidIngredientJourneyTests")
               if os.environ.get("IRL_NUTRITION_HISTORY")=="1": expected.add("NutritionHistoryJourneyTests")
               if os.environ.get("IRL_PROGRESS_PHOTOS")=="1": expected.update({"ProgressPhotoJourneyTests","ProgressPhotoTests"})
