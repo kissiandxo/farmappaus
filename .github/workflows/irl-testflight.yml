@@ -30,6 +30,18 @@ on:
 
 permissions: {}
 env:
+  IRL_QA_FALLBACK: |
+    -----BEGIN PUBLIC KEY-----
+    MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtTswWY6FUONMxwOu9heP
+    XMqV8kny8DvCkTUz7/jLDgOvozJQQjWLMxCZ0uD3YTxMdPTJBRD+si6BTdJFPg+2
+    vPZzac0no67yhFOzT+b/AclGa29drCfPfoGIoCMsfmk+T/SCUnIALivElvUWVlgX
+    sNNhlZlrlZyoQ3QztbHTXun2cneBrtOyQsUOh5eVnsInHOuKh4O83yronpUK+xA2
+    34gzbDE++bMjjA8TyekoAmW0pQ0ITL/amMdYXyMI/4a+Ad23kb0TJMSSyYbCwSon
+    2iRh9L/wUzdSG6PDjMqI1l6qppHYX8xHm5nTeYA0PrcZWDWnta+E5t1Q6IGS1cQe
+    FWMVA7LO23xwSGzv4kMWte0wa5DA4Ug/TvyCzsOnJr5Nyy/sO8orwE9Q30AIyz4V
+    gXhAeLF4pZVqh2iLYnxCNwFQmkXP3b8MmQI125LuSU2IaK8DFUCi079iTCzi/87+
+    6hXDQSv1aLkdPo9JvympWx7hxRUuSxVbaMGPotAISnipAgMBAAE=
+    -----END PUBLIC KEY-----
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
   group: ${{ inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
@@ -1310,10 +1322,10 @@ jobs:
           [[ "$domain" == 0 && "$native" == 0 ]]
       - name: Select and encrypt the five principal screen captures
         id: capture
-        if: ${{ !cancelled() && matrix.lane == 'current' && vars.IRL_QA_PUBLIC_KEY != '' && steps.native.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.lane == 'current' && steps.native.outcome != 'skipped' }}
         shell: bash
         env:
-          IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
+          IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
           CAPTURE_OPERATION: ${{ inputs.operation }}
         run: |
           set -eu
@@ -1388,10 +1400,10 @@ jobs:
           retention-days: 1
       - name: Collect encrypted native test diagnostics
         id: diagnostic_pack
-        if: ${{ !cancelled() && vars.IRL_QA_PUBLIC_KEY != '' && steps.native.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.native.outcome == 'failure' }}
         shell: bash
         env:
-          IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY }}
+          IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
           CAPTURE_OPERATION: ${{ inputs.operation }}
         run: |
           set -eu
