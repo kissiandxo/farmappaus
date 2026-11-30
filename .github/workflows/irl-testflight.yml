@@ -1794,6 +1794,7 @@ jobs:
                   if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
                   elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
                   elif from_case("KitCollectionJourneyTests/testEquipEarnedKitAndPreviewLockedFinish"): allowed_labels=("EquippedOxideTank",)
+                  elif from_case("WorkoutXPJourneyTests/testCorrectedSetEarnsFiveAndBeatingBaselineEarnsTwenty"): allowed_labels=("PersonalRecordSets",)
                   elif from_case("WorkoutXPJourneyTests/testReusedCreditGetsTheJokeAndRepairKeepsAnIdenticalGenuineSet"): allowed_labels=("DuplicateSetReview",)
                   elif from_case("RoutineFileJourneyTests/testRangeOfOneRoutineCanBePreviewedBeforeOpeningAndCancellingSystemShare"): allowed_labels=("RoutineFilePreview",)
                   elif from_case("RoutineFileJourneyTests/testSaveOneRoutineToFilesPickItBackAndAddThePreviewAsAnEditableTemplate"): allowed_labels=("RoutineImportPreview",)
@@ -1874,7 +1875,7 @@ jobs:
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
           if training: labels+=tuple(label for label in ("RoutineFilePreview","RoutineImportPreview") if label in chosen)
-          if training: labels+=tuple(label for label in ("DuplicateSetReview","EquippedOxideTank") if label in chosen)
+          if training: labels+=tuple(label for label in ("DuplicateSetReview","EquippedOxideTank","PersonalRecordSets") if label in chosen)
           if training and "PrivateLiftReviewHistory" in chosen: labels=labels+("PrivateLiftReviewHistory",)
           if training and "TrainingStrengthInspection" in chosen: labels=labels+("TrainingStrengthInspection",)
           if training and "WorkoutSpreadsheetPreview" in chosen: labels=labels+("WorkoutSpreadsheetPreview",)
@@ -2152,6 +2153,10 @@ jobs:
             if [[ -f NativeTests/LiftReviewHistoryNativeTests.swift && -f UITests/LiftReviewHistoryJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/LiftReviewHistoryNativeTests -only-testing:ProjectIRLUITests/LiftReviewHistoryJourneyTests)
               export IRL_LIFT_REVIEW_TESTS=1
+            fi
+            if [[ -f NativeTests/WorkoutCardHandoffNativeTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/WorkoutCardHandoffNativeTests)
+              export IRL_WORKOUT_CARD_HANDOFF=1
             fi
             if [[ -f UITests/TrainingStrengthChartJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/TrainingStrengthChartJourneyTests)
@@ -2434,6 +2439,7 @@ jobs:
               if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
               if os.environ.get("IRL_ROUTINE_FILES")=="1": expected.update({"RoutineFileNativeTests","RoutineFileJourneyTests"})
               if os.environ.get("IRL_LIFT_REVIEW_TESTS")=="1": expected.update({"LiftReviewHistoryNativeTests","LiftReviewHistoryJourneyTests"})
+              if os.environ.get("IRL_WORKOUT_CARD_HANDOFF")=="1": expected.add("WorkoutCardHandoffNativeTests")
               if os.environ.get("IRL_STRENGTH_CHART")=="1": expected.add("TrainingStrengthChartJourneyTests")
               if os.environ.get("IRL_TRAINING_EXPORT")=="1": expected.add("TrainingExportJourneyTests")
               if os.environ.get("IRL_EMPTY_STAT_TESTS")=="1": expected.add("EmptyStatJourneyTests")
