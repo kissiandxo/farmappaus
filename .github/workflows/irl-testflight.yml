@@ -1806,6 +1806,10 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/CalendarJourneyTests)
               export IRL_CALENDAR_TESTS=1
             fi
+            if [[ -f NativeTests/LiftReviewHistoryNativeTests.swift && -f UITests/LiftReviewHistoryJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/LiftReviewHistoryNativeTests -only-testing:ProjectIRLUITests/LiftReviewHistoryJourneyTests)
+              export IRL_LIFT_REVIEW_TESTS=1
+            fi
             if [[ -f UITests/TrainingStrengthChartJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/TrainingStrengthChartJourneyTests)
               export IRL_STRENGTH_CHART=1
@@ -2055,6 +2059,7 @@ jobs:
               if os.environ.get("IRL_MEAL_COPY_TESTS")=="1": expected.add("MealCopyJourneyTests")
               if os.environ.get("IRL_CALENDAR_TESTS")=="1": expected.add("CalendarJourneyTests")
               if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
+              if os.environ.get("IRL_LIFT_REVIEW_TESTS")=="1": expected.update({"LiftReviewHistoryNativeTests","LiftReviewHistoryJourneyTests"})
               if os.environ.get("IRL_STRENGTH_CHART")=="1": expected.add("TrainingStrengthChartJourneyTests")
               if os.environ.get("IRL_TRAINING_EXPORT")=="1": expected.add("TrainingExportJourneyTests")
               if os.environ.get("IRL_EMPTY_STAT_TESTS")=="1": expected.add("EmptyStatJourneyTests")
@@ -2163,6 +2168,7 @@ jobs:
               if training:
                   if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
                   elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
+                  elif from_case("LiftReviewHistoryJourneyTests/testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail"): allowed_labels=("PrivateLiftReviewHistory",)
                   elif from_case("TrainingStrengthChartJourneyTests/testInspectLoggedAndEstimatedStrengthInBothUnitsWithoutCapturingVerticalScroll"): allowed_labels=("TrainingStrengthInspection",)
                   elif from_case("TrainingExportJourneyTests/testReviewSpreadsheetThenCancelSystemFilesExporter"): allowed_labels=("WorkoutSpreadsheetPreview",)
                   elif from_case("FocusSessionJourneyTests/testFocusTimerFromMissionBackgroundResumeAndExplicitCredit"): allowed_labels=("FocusTimerReady",)
@@ -2235,6 +2241,7 @@ jobs:
               labels+=tuple(label for label in extras if label in chosen)
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
+          if training and "PrivateLiftReviewHistory" in chosen: labels=labels+("PrivateLiftReviewHistory",)
           if training and "TrainingStrengthInspection" in chosen: labels=labels+("TrainingStrengthInspection",)
           if training and "WorkoutSpreadsheetPreview" in chosen: labels=labels+("WorkoutSpreadsheetPreview",)
           if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
