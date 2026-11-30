@@ -2260,6 +2260,7 @@ jobs:
               if training:
                   if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
                   elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
+                  elif from_case("KitCollectionJourneyTests/testEquipEarnedKitAndPreviewLockedFinish"): allowed_labels=("EquippedOxideTank",)
                   elif from_case("WorkoutXPJourneyTests/testReusedCreditGetsTheJokeAndRepairKeepsAnIdenticalGenuineSet"): allowed_labels=("DuplicateSetReview",)
                   elif from_case("RoutineFileJourneyTests/testRangeOfOneRoutineCanBePreviewedBeforeOpeningAndCancellingSystemShare"): allowed_labels=("RoutineFilePreview",)
                   elif from_case("RoutineFileJourneyTests/testSaveOneRoutineToFilesPickItBackAndAddThePreviewAsAnEditableTemplate"): allowed_labels=("RoutineImportPreview",)
@@ -2339,7 +2340,7 @@ jobs:
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
           if training: labels+=tuple(label for label in ("RoutineFilePreview","RoutineImportPreview") if label in chosen)
-          if training and "DuplicateSetReview" in chosen: labels=labels+("DuplicateSetReview",)
+          if training: labels+=tuple(label for label in ("DuplicateSetReview","EquippedOxideTank") if label in chosen)
           if training and "PrivateLiftReviewHistory" in chosen: labels=labels+("PrivateLiftReviewHistory",)
           if training and "TrainingStrengthInspection" in chosen: labels=labels+("TrainingStrengthInspection",)
           if training and "WorkoutSpreadsheetPreview" in chosen: labels=labels+("WorkoutSpreadsheetPreview",)
