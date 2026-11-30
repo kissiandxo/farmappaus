@@ -6,8 +6,12 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing]
         default: prepare
+      existing_build:
+        description: Exact build number to check for verify-existing
+        required: false
+        type: string
       snapshot_digest:
         description: SHA-256 of the short-lived, private source snapshot (release only)
         required: false
@@ -107,8 +111,8 @@ jobs:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: be8bc09326446bce99a0d2487c6fbc730945fb5a
-      IRL_TREE: 24c691fd0346fcb483396a1dd088696b0911c2a9
+      IRL_COMMIT: 9ec19107d763bccbaf1c83309b9dc1312a8495a0
+      IRL_TREE: 3ceafa30eca6e3d8bd56a8f7a2df44abfe909fff
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -215,10 +219,11 @@ jobs:
           log="$(mktemp "$RUNNER_TEMP/manual-sign.XXXXXXXX")"
           trap 'rm -f "$log"' EXIT
           if ! Scripts/manual-sign/sign-archive.sh >"$log" 2>&1; then
-            grep -E '^IRL (signing|profile|manual signing|temporary signing)' "$log" | cut -c1-450 | head -25 || true
-            echo "::error::IRL manual signing failed. See the job summary for the signing phase or missing profile capability."
+            grep -E '^(IRL (signing|profile|manual signing|temporary signing)|Apple (upload response:|altool|upload timed out))' "$log" | cut -c1-650 | head -40 || true
+            echo "::error::IRL signing or upload failed. See the Apple response above and the job summary."
             exit 1
           fi
+          grep -E '^Apple altool accepted the IRL upload' "$log" | head -1 || true
       - name: Automatically provision both targets and deliver when the IRL record exists
         if: inputs.operation == 'release'
         env:
@@ -278,14 +283,14 @@ jobs:
 
   processing:
     needs: [prepare, build]
-    if: (inputs.operation == 'release' || inputs.operation == 'manual-release') && needs.prepare.outputs.app != ''
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - name: Verify Apple processing and set beta testing notes
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
-          BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
+          BUILD_NUMBER: ${{ inputs.operation == 'verify-existing' && inputs.existing_build || needs.prepare.outputs.number }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
@@ -295,6 +300,7 @@ jobs:
           import {appendFileSync} from 'node:fs';
           import {setTimeout as delay} from 'node:timers/promises';
           const e = process.env;
+          if (!/^[1-9][0-9]{0,3}$/.test(e.BUILD_NUMBER)) throw Error('Invalid build number.');
           const raw = e.ASC_KEY_P8.trim();
           const key = raw.startsWith('-----BEGIN') ? raw : Buffer.from(raw, 'base64').toString();
           const enc = x => Buffer.from(JSON.stringify(x)).toString('base64url');
@@ -350,8 +356,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: be8bc09326446bce99a0d2487c6fbc730945fb5a
-      IRL_TREE: 24c691fd0346fcb483396a1dd088696b0911c2a9
+      IRL_COMMIT: 9ec19107d763bccbaf1c83309b9dc1312a8495a0
+      IRL_TREE: 3ceafa30eca6e3d8bd56a8f7a2df44abfe909fff
     steps:
       - *irl_xcode
       - *irl_verified_source
