@@ -492,9 +492,12 @@ jobs:
           python3 - "$app" <<'PYFIGURE'
           import hashlib, pathlib, sys
           app = pathlib.Path(sys.argv[1])
-          for name in ("CollectorHead.txpmesh", "CollectorHands.json"):
-              source = pathlib.Path("Core/FigureAssets") / name
-              candidates = [path for path in (app / name, app / "FigureAssets" / name) if path.is_file()]
+          sources = [pathlib.Path("Core/FigureAssets") / name for name in ("CollectorHead.txpmesh","CollectorHands.json")]
+          sources += [path for path in (pathlib.Path("Core/FigureAssets/CollectorBody.txpmesh"),
+                                        pathlib.Path("Core/FoodAssets/USDAFoods.json")) if path.is_file()]
+          for source in sources:
+              name = source.name
+              candidates = [path for path in (app / name, app / source.parent.name / name) if path.is_file()]
               if len(candidates) != 1 or not source.is_file():
                   raise SystemExit(f"Missing or ambiguous production figure resource: {name}")
               expected = hashlib.sha256(source.read_bytes()).digest()
@@ -1648,9 +1651,9 @@ jobs:
                       choices.append((version,d["name"] in {"iPhone 17 Pro","iPhone 16 Pro","iPhone 17"},d["state"]=="Booted",d["name"],d["udid"],d.get("deviceTypeIdentifier",""),key))
           if not choices: raise SystemExit("No available iOS 17+ iPhone simulator")
           version,_,_,model,udid,deviceType,runtime=max(choices)
-          if os.environ["IRL_TEST_MODE"] in {"avatar-test","experience-audit"}:
+          if os.environ["IRL_TEST_MODE"] in {"avatar-test","experience-audit","journal-test"}:
               if not deviceType: raise SystemExit("Missing simulator device type")
-              name="Train4XP Photo QA" if os.environ["IRL_TEST_MODE"]=="avatar-test" else "Train4XP Accessibility QA"
+              name={"avatar-test":"Train4XP Photo QA","experience-audit":"Train4XP Accessibility QA","journal-test":"Train4XP Journal QA"}[os.environ["IRL_TEST_MODE"]]
               udid=subprocess.check_output(["xcrun","simctl","create",name,deviceType,runtime],text=True).strip()
               if not re.fullmatch(r"[0-9a-fA-F-]{36}",udid): raise SystemExit("Unable to create a dedicated simulator")
           from pathlib import Path
@@ -1660,7 +1663,7 @@ jobs:
           print(udid)
           PY
           )"
-          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' ]]; then
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' ]]; then
             trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
           fi
           if [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
@@ -1678,6 +1681,11 @@ jobs:
             xcrun simctl addmedia "$device" NativeTests/AvatarReferenceNoPose.jpg
             export TEST_RUNNER_TRAIN4XP_PHOTO_FIXTURES=1
             # Start the system Photos library on the disposable fixture device while compiling.
+            xcrun simctl launch "$device" com.apple.mobileslideshow >/dev/null
+          fi
+          if [[ "$IRL_TEST_MODE" == 'journal-test' && -f NativeTests/MealReferenceBanana.jpg ]]; then
+            xcrun simctl addmedia "$device" NativeTests/MealReferenceBanana.jpg
+            export TEST_RUNNER_TRAIN4XP_MEAL_FIXTURE=1
             xcrun simctl launch "$device" com.apple.mobileslideshow >/dev/null
           fi
           domain=0
@@ -1717,6 +1725,14 @@ jobs:
               selection+=(-only-testing:ProjectIRLTests/TrainingRoutinePersistenceTests -only-testing:ProjectIRLUITests/TrainingRoutineBuilderJourneyTests)
               export IRL_ROUTINE_BUILDER_TESTS=1
             fi
+            if [[ -f UITests/TrainingBreakJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/TrainingBreakJourneyTests)
+              export IRL_BREAK_TESTS=1
+            fi
+            if [[ -f UITests/FigureFinishJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/FigureFinishJourneyTests)
+              export IRL_FINISH_TESTS=1
+            fi
             if [[ -f UITests/MealCopyJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/MealCopyJourneyTests)
               export IRL_MEAL_COPY_TESTS=1
@@ -1735,6 +1751,10 @@ jobs:
             fi
           elif [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/ExperienceAuditTests)
+            if [[ -f UITests/ReminderNavigationTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/ReminderNavigationTests)
+              export IRL_REMINDER_TESTS=1
+            fi
             if [[ -f NativeTests/LiftBoardOfflineTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/LiftBoardOfflineTests)
               export IRL_LIFT_BOARD_TESTS=1
@@ -1742,6 +1762,19 @@ jobs:
           elif [[ "$IRL_TEST_MODE" == 'journal-test' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
+            selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests)
+            if [[ -f UITests/FoodLibraryJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/FoodLibraryJourneyTests)
+              export IRL_FOOD_LIBRARY_TESTS=1
+            fi
+            if [[ -f NativeTests/HealthForegroundRefreshTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/HealthForegroundRefreshTests)
+              export IRL_FOREGROUND_HEALTH_TESTS=1
+            fi
+            if [[ -f NativeTests/FoodPhotoJournalTests.swift && -f UITests/FoodPhotoJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/FoodPhotoJournalTests -only-testing:ProjectIRLUITests/FoodPhotoJourneyTests)
+              export IRL_PHOTO_FOOD_TESTS=1
+            fi
             if [[ -f NativeTests/SleepHealthMappingTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/SleepHealthMappingTests)
               export IRL_SLEEP_MAPPING_TESTS=1
@@ -1833,6 +1866,8 @@ jobs:
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
+              if os.environ.get("IRL_BREAK_TESTS")=="1": expected.add("TrainingBreakJourneyTests")
+              if os.environ.get("IRL_FINISH_TESTS")=="1": expected.add("FigureFinishJourneyTests")
               if os.environ.get("IRL_TRAINING_DRAFT_TESTS")=="1": expected.add("TrainingDraftPersistenceTests")
               if os.environ.get("IRL_ROUTINE_BUILDER_TESTS")=="1": expected.update({"TrainingRoutinePersistenceTests","TrainingRoutineBuilderJourneyTests"})
               if os.environ.get("IRL_KIT_TESTS")=="1": expected.update({"CollectorKitSceneTests","KitCollectionJourneyTests"})
@@ -1843,6 +1878,13 @@ jobs:
               if missing:=expected-suites: print("Missing passing training suites:",", ".join(sorted(missing))); sys.exit(1)
               if sum(counts.values())!=counts["Passed"]: sys.exit(1)
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
+          if sys.argv[2]=="journal-test":
+              expected={"MealRecognitionTests"}
+              if os.environ.get("IRL_FOOD_LIBRARY_TESTS")=="1": expected.add("FoodLibraryJourneyTests")
+              if os.environ.get("IRL_FOREGROUND_HEALTH_TESTS")=="1": expected.add("HealthForegroundRefreshTests")
+              if os.environ.get("IRL_PHOTO_FOOD_TESTS")=="1": expected.update({"FoodPhotoJournalTests","FoodPhotoJourneyTests"})
+              if expected-suites or sum(counts.values())!=counts["Passed"]: sys.exit(1)
+          if os.environ.get("IRL_REMINDER_TESTS")=="1" and "ReminderNavigationTests" not in suites: sys.exit(1)
           if os.environ.get("IRL_LIFT_BOARD_TESTS")=="1" and "LiftBoardOfflineTests" not in suites: sys.exit(1)
           if os.environ.get("IRL_SLEEP_MAPPING_TESTS")=="1" and "SleepHealthMappingTests" not in suites: sys.exit(1)
           if os.environ.get("IRL_INCLUDE_ENERGY")=="1":
@@ -1920,6 +1962,7 @@ jobs:
               elif from_case(test): allowed_labels=labels+figure_labels if avatar else labels
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
+              elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview",)
               elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
               else: continue
               for att in group.get("attachments",[]):
@@ -1961,6 +2004,7 @@ jobs:
               extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait")
               labels+=tuple(label for label in extras if label in chosen)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
+          if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
           if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
           if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
           for label in labels:
