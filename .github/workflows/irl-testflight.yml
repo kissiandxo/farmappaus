@@ -2003,7 +2003,7 @@ jobs:
           if audit: labels=audit_standard+audit_large
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
-          figure_labels=("FigureThreeQuarter","FigureFemale","FigureUnselected","StarterMale","StarterFemale","StarterLevelOne","StarterLevelThirty")
+          figure_labels=("FigureThreeQuarter","FigureFemale","FigureUnselected","StarterMale","StarterFemale","StarterLevelOne","StarterLevelThirty","FigureGrowthProgression")
           groups=json.loads((exports/"manifest.json").read_text())
           if not isinstance(groups,list): raise SystemExit("Unsupported attachment manifest format")
           chosen={}
