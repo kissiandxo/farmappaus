@@ -2296,7 +2296,7 @@ jobs:
                           continue
                   matches=[label for label in allowed_labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
                   if len(matches)!=1: continue
-                  if matches[0]!="PhotoPickerProbe" and (att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot")): continue
+                  if matches[0] not in {"PhotoPickerProbe","TurntableShareProbe"} and (att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot")): continue
                   fname=att.get("exportedFileName","")
                   if not fname or pathlib.Path(fname).name!=fname: raise SystemExit("Invalid exported file name")
                   src=exports/fname
