@@ -2126,6 +2126,10 @@ jobs:
                         -only-testing:ProjectIRLTests/CollectorTurntableTests -only-testing:ProjectIRLTests/RoutineFileNativeTests
                         -only-testing:ProjectIRLTests/WorkoutCardHandoffNativeTests -only-testing:ProjectIRLTests/FitnessFileHandoffNativeTests
                         -only-testing:ProjectIRLTests/HealthForegroundRefreshTests)
+            if [[ -f NativeTests/ProgressCardHandoffTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/ProgressCardHandoffTests -only-testing:ProjectIRLTests/LiftReviewHistoryNativeTests)
+              export IRL_PROGRESS_AND_REVIEW_HANDOFFS=1
+            fi
           elif [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
             selection+=(-only-testing:ProjectIRLTests/WorkoutLiveActivityTests -only-testing:ProjectIRLUITests/WorkoutLiveRouteJourneyTests)
             if [[ -f NativeTests/CollectorKitSceneTests.swift && -f UITests/KitCollectionJourneyTests.swift ]]; then
@@ -2465,6 +2469,7 @@ jobs:
           if sys.argv[2]=="privacy-test":
               expected={"ProgressPhotoTests","PhotoAvatarVaultTests","CollectorTurntableTests","RoutineFileNativeTests",
                         "WorkoutCardHandoffNativeTests","FitnessFileHandoffNativeTests","HealthForegroundRefreshTests"}
+              if os.environ.get("IRL_PROGRESS_AND_REVIEW_HANDOFFS")=="1": expected.update({"ProgressCardHandoffTests","LiftReviewHistoryNativeTests"})
               if expected-suites or sum(counts.values())!=counts["Passed"]: sys.exit(1)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests","CharacterJourneyTests","WorkoutXPJourneyTests"}
