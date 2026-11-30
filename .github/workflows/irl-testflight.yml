@@ -1799,6 +1799,10 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/CalendarJourneyTests)
               export IRL_CALENDAR_TESTS=1
             fi
+            if [[ -f UITests/MissionCheckInJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/MissionCheckInJourneyTests)
+              export IRL_MISSION_CHECKIN_TESTS=1
+            fi
             if [[ -f UITests/RoutineJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/RoutineJourneyTests)
               export IRL_ROUTINE_TESTS=1
@@ -2010,6 +2014,7 @@ jobs:
               if os.environ.get("IRL_MEAL_COPY_TESTS")=="1": expected.add("MealCopyJourneyTests")
               if os.environ.get("IRL_CALENDAR_TESTS")=="1": expected.add("CalendarJourneyTests")
               if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
+              if os.environ.get("IRL_MISSION_CHECKIN_TESTS")=="1": expected.add("MissionCheckInJourneyTests")
               if os.environ.get("IRL_CONVENIENCE_TESTS")=="1": expected.add("TrainingConvenienceJourneyTests")
               if missing:=expected-suites: print("Missing passing training suites:",", ".join(sorted(missing))); sys.exit(1)
               if sum(counts.values())!=counts["Passed"]+supported_skips: sys.exit(1)
