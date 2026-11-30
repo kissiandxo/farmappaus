@@ -39,7 +39,7 @@ on:
       action_scope:
         description: Test first-hour touch actions or first-permission reminder delivery on a newly created iPhone
         type: choice
-        options: [first-hour, notifications, candidate, spoken-date]
+        options: [first-hour, notifications, candidate, spoken-date, maintenance]
         default: first-hour
       journal_scope:
         description: Journal acceptance scope for the simulator run
@@ -176,12 +176,16 @@ jobs:
               const target=eligible[0];
               if (eligible[1]?.number===target.number) throw Error('Ambiguous build-specific beta group.');
               const linked=await all('betaGroups/'+target.id+'/builds',{'fields[builds]':'version'});
-              if(linked.length!==1 || linked[0].attributes.version!==String(target.number)) return null;
-              const record=await api('builds/'+linked[0].id,{include:'app,preReleaseVersion',
+              const shared=target.number===8 && linked.length===2 &&
+                ['8','9'].every(v=>linked.filter(b=>b.attributes.version===v).length===1);
+              const number=shared && expected!=='8' ? '9' : String(target.number);
+              const chosen=linked.find(b=>b.attributes.version===number);
+              if(!chosen || (!shared && linked.length!==1)) return null;
+              const record=await api('builds/'+chosen.id,{include:'app,preReleaseVersion',
                 'fields[builds]':'app,preReleaseVersion,version,expired,expirationDate,processingState',
                 'fields[apps]':'bundleId','fields[preReleaseVersions]':'version,platform'});
               const build=record.data,train=build.relationships?.preReleaseVersion?.data;
-              if(build.id!==linked[0].id || build.relationships?.app?.data?.id!==app || build.attributes.version!==String(target.number) ||
+              if(build.id!==chosen.id || build.relationships?.app?.data?.id!==app || build.attributes.version!==number ||
                  !record.included?.some(r=>r.type==='preReleaseVersions' && r.id===train?.id && r.attributes.version===version && r.attributes.platform==='IOS'))
                 throw Error('Unable to verify the group build and its TestFlight train.');
               return build;
@@ -197,12 +201,15 @@ jobs:
             const status=await detail();
             log('Selected Train4XP iOS 1.0 ('+number+'). External state '+status.externalBuildState+'. Automatic notification '+status.autoNotifyEnabled+'.');
             const groups=await all('apps/'+app+'/betaGroups',groupFields);
-            const g=groups.filter(g=>g.attributes.name==='IRL '+version+' Build '+number+' Invitations' &&
+            const g=groups.filter(g=>g.attributes.name==='IRL '+version+' Build '+(number==='9'?'8':number)+' Invitations' &&
               g.attributes.isInternalGroup===false && !g.attributes.publicLinkEnabled && !g.attributes.hasAccessToAllBuilds);
             if(g.length!==1) return out('wait','The selected build has no uniquely verified private external group yet.');
             const group='betaGroups/'+g[0].id;
             const groupBuilds=await all(group+'/builds',{'fields[builds]':'version'});
-            if(groupBuilds.length!==1 || groupBuilds[0].id!==id) return out('wait','The private group does not have only the selected build.');
+            const maintenancePair=['8','9'].includes(number) && groupBuilds.length===2 &&
+              ['8','9'].every(v=>groupBuilds.filter(b=>b.attributes.version===v).length===1);
+            if(!groupBuilds.some(b=>b.id===id) || (!maintenancePair && (groupBuilds.length!==1 || number==='9')))
+              return out('wait','The private group does not have only the selected build or its approved maintenance pair.');
             const members=await api(group+'/betaTesters',{limit:'1','fields[betaTesters]':'state'});
             if(!members.data.length) return out('wait','The selected private group has no assigned tester.');
             if(status.externalBuildState==='IN_BETA_TESTING') return out('done','External testing is active on the verified private group.');
@@ -940,7 +947,9 @@ jobs:
               process.exit(0);
             } catch(err) { console.log('Review submission stopped. '+err.message); process.exit(1); }
           }
-          const advancedTestNotes=Number(e.BUILD_NUMBER)>=8
+          const advancedTestNotes=e.BUILD_NUMBER==='9'
+            ? "In Training, choose a custom date range for a workout spreadsheet. Compare the preview and exported rows with the selected first and last days. Check a workout saved on the day after the range stays outside both. Repeat with an exercise-history export if you have one.\n\nOpen Analytics and choose a historical month. Try stepping back and forward, then open a metric in larger text or with VoiceOver. Choose HRV and the 28-day window. Check that the ending date has a single Through label and the selected date can be read.\n\nPlease send TestFlight feedback with your iPhone model, iOS version, time zone and the dates you selected. You can describe a problem without attaching a personal export or photos."
+            : Number(e.BUILD_NUMBER)>=8
             ? "In Analytics, open Macros, photograph or choose one food, and review the portion before saving. Reopen the meal, clear one nutrient value, enter your correction and check the saved totals. Try editing a meal with calorie tracking turned off, then turn it back on to check the recorded energy.\n\nTry a workout or cardio distance in your preferred units. Clear the number, enter a new value, finish and reopen the record. On the Character screen, spin the collectible, select a muscle and open its training history.\n\nWith larger text, try the Character studio action in Profile and choose a metric under Analytics. To try reminders, choose a check-in in Profile. If alerts were previously declined, use Open notification settings to adjust the iPhone permission.\n\nPlease send TestFlight feedback with your iPhone model, iOS version and the steps you tried. You can describe any issue without attaching personal photos or health records."
             : Number(e.BUILD_NUMBER)>=7
             ? "Open Character and drag the figure to spin it. Open the muscle map, tap a muscle, and compare its history. In Character studio, try a starter figure or use your own face and physique photos to fit a collectible on your iPhone.\n\nLog two sets in Training, finish the workout and reopen its XP receipt. Each eligible working set earns up to 5 XP. Beating an established lifting record can earn another 20 XP. Try changing the plates in your rack or planning warm-up targets.\n\nIn Analytics, open Macros and try a photo of one food. Check the suggested match, portion and macros before saving. In the water journal, the first entry each day can earn 5 XP. The energy drink journal tracks the amount you drank and the caffeine on the label.\n\nPlease send TestFlight feedback if a figure part looks wrong at a particular angle, a food suggestion misses, or a saved workout changes after reopening. Include your iPhone model, iOS version and what you tapped. You can describe the issue without sending personal photos or health records."
@@ -1116,6 +1125,54 @@ jobs:
             const userFields={'fields[users]':'username,firstName,roles,allAppsVisible'};
             const users=await all('users',userFields);
             const emailOf=t=>norm(t.attributes.email);
+            if(e.IRL_MARKETING_VERSION==='1.0' && e.BUILD_NUMBER==='9') {
+              const extName='IRL 1.0 Build 8 Invitations';
+              const extGroups=(await all('apps/'+e.APP_ID+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds'}))
+                .filter(g=>g.attributes.name===extName);
+              const ext=extGroups[0];
+              if(extGroups.length!==1 || ext.attributes.isInternalGroup!==false || ext.attributes.publicLinkEnabled || ext.attributes.hasAccessToAllBuilds)
+                throw Error('The existing private invitation group could not be verified.');
+              const predecessor=(await all('builds',{'filter[app]':e.APP_ID,'filter[preReleaseVersion.platform]':'IOS',
+                'filter[preReleaseVersion.version]':'1.0','filter[version]':'8','fields[builds]':'version,processingState'}))
+                .filter(b=>b.attributes.version==='8' && b.attributes.processingState==='VALID');
+              if(predecessor.length!==1) throw Error('The existing source build is unavailable.');
+              const allowed=new Set();
+              for(const t of targets) {
+                if(t.email) { allowed.add(norm(t.email)); continue; }
+                const found=(await all('betaTesters',{'filter[firstName]':t.firstName,'fields[betaTesters]':'email,firstName'}))
+                  .filter(b=>norm(b.attributes.firstName)===norm(t.firstName));
+                const addresses=new Set(found.map(emailOf));
+                if(addresses.size===1 && !addresses.has('')) allowed.add([...addresses][0]);
+              }
+              const linked=path=>all(path+'/builds',{'fields[builds]':'version'});
+              const roster=path=>all(path+'/betaTesters',{'fields[betaTesters]':'email,state'});
+              const paths=[base,'betaGroups/'+ext.id], approved=new Map();
+              for(const path of paths) {
+                const builds=await linked(path), people=await roster(path);
+                if(!builds.some(b=>b.id===predecessor[0].id) || !people.length || people.some(t=>!allowed.has(emailOf(t))))
+                  throw Error('Previous build and previously requested private testers must both be confirmed.');
+                if(path!==base && builds.some(b=>b.id!==predecessor[0].id && b.id!==valid.id))
+                  throw Error('The existing private invitation group has an unexpected build.');
+                approved.set(path,people.map(t=>t.id).sort().join(','));
+              }
+              for(const [i,path] of paths.entries()) {
+                if(!(await linked(path)).some(b=>b.id===valid.id))
+                  await api(path+'/relationships/builds',{},'POST',[{type:'builds',id:valid.id}]);
+                const builds=await linked(path), people=await roster(path);
+                if(![predecessor[0].id,valid.id].every(id=>builds.some(b=>b.id===id)) ||
+                    (i===1 && builds.length!==2) || people.map(t=>t.id).sort().join(',')!==approved.get(path))
+                  throw Error('Apple did not confirm the original two build links and roster.');
+                const states=people.map(t=>t.attributes.state).filter(v=>/^[A-Z_]{1,30}$/.test(v)).join(',');
+                console.log('Existing '+(i?'private external':'internal')+' group retains build 8 and has build 9. Members: '+people.length+'. States: '+states+'.');
+              }
+              const detail=(await api('builds/'+valid.id+'/buildBetaDetail')).data.attributes;
+              console.log('External build state: '+detail.externalBuildState+'; automatic notifications: '+detail.autoNotifyEnabled);
+              if(!['IN_BETA_TESTING','BETA_REJECTED','EXPIRED','NOT_APPLICABLE'].includes(detail.externalBuildState)) {
+                appendFileSync(e.RUNNER_TEMP+'/irl-beta-followup.txt','Verified private TestFlight group for Train4XP 1.0 (9).\n');
+                appendFileSync(e.GITHUB_OUTPUT,'external_followup=true\n');
+              }
+              process.exit(0);
+            }
             const internalHasBuild=await hasBuild();
             if (!internalHasBuild && !targets.some(t=>t.sharedReferenceApps)) {
               if (e.IRL_MARKETING_VERSION!=='1.0') throw Error('Unexpected unassigned beta train.');
@@ -2286,6 +2343,10 @@ jobs:
               -only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests/testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos
               -only-testing:ProjectIRLUITests/CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt
             )
+          elif [[ "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" == 'maintenance' ]]; then
+            selection+=(-only-testing:ProjectIRLTests/FitnessFileHandoffNativeTests/testHistoricalFilesRecipientOnlyReceivesTheSelectedCivilDateAcrossMidnightDST
+                        -only-testing:ProjectIRLUITests/ExperienceAuditTests/testLargeAnalyticsControlsCanSelectAMetricAndDateWindow
+                        -only-testing:ProjectIRLUITests/TrainingExportJourneyTests/testReviewSpreadsheetThenCancelSystemFilesExporter)
           elif [[ "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" == 'spoken-date' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/ExperienceAuditTests/testLargeAnalyticsControlsCanSelectAMetricAndDateWindow)
           elif [[ "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" == 'notifications' ]]; then
@@ -2502,7 +2563,7 @@ jobs:
           if [[ ( "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'privacy-test' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPNative.xcscheme ]]; then
             scheme=Train4XPNative
           fi
-          if [[ ( "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" != candidate || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'store-dashboard' || "$IRL_TEST_MODE" == 'store-journey' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPScreens.xcscheme ]]; then
+          if [[ ( "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" != candidate && "$IRL_ACTION_SCOPE" != maintenance || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'store-dashboard' || "$IRL_TEST_MODE" == 'store-journey' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPScreens.xcscheme ]]; then
             scheme=Train4XPScreens
           fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme "$scheme" -configuration "$configuration" ENABLE_TESTABILITY=YES \
@@ -2600,6 +2661,10 @@ jobs:
           if sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="candidate":
               expected_methods={"testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance","testOpenJournalFollowsHomeMidnightAndKeepsDraftsAndHistoricalDates","testOldBarcodeScreenCannotOverwriteAReplacementJournalAfterStoreReload","testInteractiveSpinTurnsTheDisplayedFigureAndStopsOnInterruption","testRenderCharacterTurntable","testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup","testFirstHourAtStandardWidth","testActualTestFlight7SplitRowsKeepPrivateJournalAndPendingSetAcrossUpgrade","testOnboardingStepImportAppearsOnTheFirstMissionAndAStaleManualImportCannotReadForTheNextCharacter","testChangingTheComparedCopyImmediatelyWithholdsThePreviousImageAndItsErrors","testSelectionBorderKeepsDarkAndLightPixelsOnPlateAndFoodColours","testRemovingTheSetThatStartedRestAlsoClearsTheActiveCountdown","testWorkingSetCanBeUncheckedAndCompletedWithoutLosingItsLoadOrDoubleCredit","testWatchRunOpensFromItsDayAndReturnsToTheSameSavedCardioSession","testAnOlderHTTP200CannotRepublishAWithdrawnLiftFromAnotherReader","testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport","testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail","testLargeAnalyticsControlsCanSelectAMetricAndDateWindow","testWaterLevelUpOpensTheNewEditionAndItsActualReceipt","testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos","testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"}
               if expected_methods!=passed_methods or sum(counts.values())!=counts["Passed"] or counts["Passed"]!=len(expected_methods): sys.exit(1)
+          elif sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="maintenance":
+              expected={"testHistoricalFilesRecipientOnlyReceivesTheSelectedCivilDateAcrossMidnightDST",
+                        "testLargeAnalyticsControlsCanSelectAMetricAndDateWindow","testReviewSpreadsheetThenCancelSystemFilesExporter"}
+              if counts["Passed"]!=3 or sum(counts.values())!=3 or passed_methods!=expected: sys.exit(1)
           elif sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="spoken-date":
               if counts["Passed"]!=1 or sum(counts.values())!=1 or passed_methods!={"testLargeAnalyticsControlsCanSelectAMetricAndDateWindow"}: sys.exit(1)
           elif sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="notifications":
@@ -2693,7 +2758,7 @@ jobs:
           if-no-files-found: warn
       - name: Select and encrypt the five principal screen captures
         id: capture
-        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && inputs.operation != 'privacy-test' && inputs.action_scope != 'spoken-date' && steps.native.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && inputs.operation != 'privacy-test' && inputs.action_scope != 'spoken-date' && inputs.action_scope != 'maintenance' && steps.native.outcome != 'skipped' }}
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
