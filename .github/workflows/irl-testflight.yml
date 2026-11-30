@@ -107,8 +107,8 @@ jobs:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: e101ad96782cd40a00a0bdc0a81f9bd01bcee464
-      IRL_TREE: 81136fb53eb16850b6ce4839bd9b59a8c93cb42f
+      IRL_COMMIT: be8bc09326446bce99a0d2487c6fbc730945fb5a
+      IRL_TREE: 24c691fd0346fcb483396a1dd088696b0911c2a9
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -350,8 +350,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: e101ad96782cd40a00a0bdc0a81f9bd01bcee464
-      IRL_TREE: 81136fb53eb16850b6ce4839bd9b59a8c93cb42f
+      IRL_COMMIT: be8bc09326446bce99a0d2487c6fbc730945fb5a
+      IRL_TREE: 24c691fd0346fcb483396a1dd088696b0911c2a9
     steps:
       - *irl_xcode
       - *irl_verified_source
