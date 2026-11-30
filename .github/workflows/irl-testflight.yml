@@ -2253,7 +2253,7 @@ jobs:
               elif avatar and from_case("CharacterHeroJourneyTests/testCollectorCardKeepsTheFullAthleteAndWorkoutActionOnScreen"): allowed_labels=("CollectorDashboard",)
               elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
               elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable","TurntableDecodedFrames")
-              elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview",)
+              elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview","TurntableShareSheet")
               elif avatar and from_case("CharacterSceneTests/testFittedSceneContentDropsOutOfSnapshotsAndRestoresItsPose"): allowed_labels=("FigurePrivacyPhases",)
               elif avatar and from_case("PhotoAvatarRenderTests/testRearShoulderStripSeparatesTheDarkSleeveWithoutFloodingTheFigure"): allowed_labels=("FigureShoulderRim",)
               elif avatar and from_case("PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit"): allowed_labels=("FigureTank",)
@@ -2304,7 +2304,7 @@ jobs:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureShoulderRim","TurntableDecodedFrames","FigurePrivacyPhases")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureShoulderRim","TurntableDecodedFrames","FigurePrivacyPhases","TurntableShareSheet")
               labels+=tuple(label for label in extras if label in chosen)
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
