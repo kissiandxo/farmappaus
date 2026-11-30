@@ -1653,6 +1653,9 @@ jobs:
               name="Train4XP Photo QA" if os.environ["IRL_TEST_MODE"]=="avatar-test" else "Train4XP Accessibility QA"
               udid=subprocess.check_output(["xcrun","simctl","create",name,deviceType,runtime],text=True).strip()
               if not re.fullmatch(r"[0-9a-fA-F-]{36}",udid): raise SystemExit("Unable to create a dedicated simulator")
+          from pathlib import Path
+          (Path(os.environ["RUNNER_TEMP"])/"irl-qa"/"runtime.json").write_text(
+              json.dumps({"device":model,"runtime":runtime,"deviceType":deviceType}))
           print(model+" on iOS "+'.'.join(map(str,version)),file=sys.stderr)
           print(udid)
           PY
@@ -1702,6 +1705,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
           elif [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
             selection+=(-only-testing:ProjectIRLTests/WorkoutLiveActivityTests -only-testing:ProjectIRLUITests/WorkoutLiveRouteJourneyTests)
+            if [[ -f NativeTests/CollectorKitSceneTests.swift && -f UITests/KitCollectionJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/CollectorKitSceneTests -only-testing:ProjectIRLUITests/KitCollectionJourneyTests)
+              export IRL_KIT_TESTS=1
+            fi
             if [[ -f UITests/MealCopyJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/MealCopyJourneyTests)
               export IRL_MEAL_COPY_TESTS=1
@@ -1789,6 +1796,19 @@ jobs:
                       if isinstance(v,(list,dict)): visit(v)
           visit(data)
           print("XCTest case counts:",dict(counts))
+          if len(counts)==1 and counts["Passed"]>0 and suites:
+              from pathlib import Path
+              import subprocess
+              work=Path(os.environ["RUNNER_TEMP"])/"irl-qa"
+              device=json.loads((work/"runtime.json").read_text())
+              metadata={
+                  "version":1, "mode":sys.argv[2], "passed":counts["Passed"], "suites":sorted(suites),
+                  "source":os.environ["IRL_COMMIT"], "tree":os.environ["IRL_TREE"],
+                  "workflow":os.environ["GITHUB_SHA"], "run":int(os.environ["GITHUB_RUN_ID"]),
+                  "attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]), **device,
+                  "xcode":subprocess.check_output(["xcodebuild","-version"],text=True).strip().splitlines()
+              }
+              (work/"native-pass.json").write_text(json.dumps(metadata,sort_keys=True,indent=2)+"\n")
           if avatar:
               expected={"PhotoAvatarRenderTests","CharacterSceneTests","PhotoAvatarVaultTests","AvatarPhotoAnalysisTests","PhotoAvatarJourneyTests"}
               if sys.argv[2]=="avatar-core": expected={"AvatarPhotoAnalysisTests","PhotoAvatarRenderTests"}
@@ -1797,6 +1817,7 @@ jobs:
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
+              if os.environ.get("IRL_KIT_TESTS")=="1": expected.update({"CollectorKitSceneTests","KitCollectionJourneyTests"})
               if os.environ.get("IRL_MEAL_COPY_TESTS")=="1": expected.add("MealCopyJourneyTests")
               if os.environ.get("IRL_CALENDAR_TESTS")=="1": expected.add("CalendarJourneyTests")
               if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
@@ -1817,6 +1838,14 @@ jobs:
             grep -E 'error:|XCTAssert|XCTUnwrap|Failed to|failed -' "$work"/native.log 2>/dev/null | cut -c1-500 | tail -38 || true
           fi
           [[ "$domain" == 0 && "$native" == 0 ]]
+      - name: Retain the successful native simulator receipt
+        if: steps.native.outcome == 'success' && matrix.lane == 'current'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: irl-native-pass-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/irl-qa/native-pass.json
+          retention-days: 7
+          if-no-files-found: warn
       - name: Select and encrypt the five principal screen captures
         id: capture
         if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && steps.native.outcome != 'skipped' }}
