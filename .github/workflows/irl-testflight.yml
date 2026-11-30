@@ -1,4 +1,5 @@
 name: IRL TestFlight
+run-name: Train4XP · ${{ inputs.operation || 'beta-followup' }}
 on:
   schedule:
     - cron: '23 * * * *'
@@ -25,6 +26,11 @@ on:
         description: Exact build number to check for verify-existing
         required: false
         type: string
+      qa_pool:
+        description: Standard hosted Apple pool for build verification and simulator tests
+        type: choice
+        options: [xcode-27, macos-26]
+        default: xcode-27
       snapshot_digest:
         description: SHA-256 of the short-lived, private source snapshot (release only)
         required: false
@@ -386,7 +392,7 @@ jobs:
   build:
     needs: prepare
     if: inputs.operation == 'device-compile' || inputs.operation == 'release' || inputs.operation == 'manual-release' || inputs.operation == 'sign-check' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
-    runs-on: xcode-27
+    runs-on: ${{ inputs.operation == 'device-compile' && inputs.qa_pool == 'macos-26' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 60
     concurrency:
       group: ${{ (inputs.operation == 'device-compile' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
@@ -1705,7 +1711,7 @@ jobs:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ inputs.qa_pool == 'macos-26' && 'macos-26' || (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: ${{ contains(fromJSON('["avatar-test","training-test","journal-test"]'), inputs.operation) && 75 || contains(fromJSON('["experience-audit","compact-audit"]'), inputs.operation) && 58 || 38 }}
     permissions: {}
     env:
