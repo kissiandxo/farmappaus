@@ -2105,7 +2105,7 @@ jobs:
             xcrun simctl launch "$device" com.apple.mobileslideshow >/dev/null
           fi
           domain=0
-          if [[ "$IRL_QA_LANE" == current && ( "$IRL_TEST_MODE" == simulator || "$IRL_TEST_MODE" == 'avatar-test' ) ]]; then
+          if [[ "$IRL_QA_LANE" == current && ( "$IRL_TEST_MODE" == simulator || "$IRL_TEST_MODE" == 'avatar-test' && "$IRL_AVATAR_SCOPE" == full ) ]]; then
             domain_start=$SECONDS
             swift test > "$work/domain.log" 2>&1 || domain=$?
             echo "Native QA timing: Swift package tests $((SECONDS - domain_start))s"
@@ -2403,6 +2403,12 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/OnboardingFigureJourneyTests)
             export IRL_ONBOARDING_FIGURE_TESTS=1
           fi
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' && "$IRL_AVATAR_SCOPE" == recheck ]]; then
+            selection=(-only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testRenderCharacterTurntable
+                       -only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete
+                       -only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests/testCorrectEyeAndMouthAlignmentCancelThenApplyOnTheActualPhoto
+                       -only-testing:ProjectIRLUITests/CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending)
+          fi
           early="$RUNNER_TEMP/irl-early-audit"
           if [[ "$IRL_TEST_MODE" == 'experience-audit' && -d "$early/tests.xcresult" && -f "$early/exit-status" ]]; then
             if [[ -d "$early/derived" ]]; then mv "$early/derived" "$work/derived"; fi
@@ -2505,6 +2511,9 @@ jobs:
               if os.environ.get("IRL_EDITION_ARCHIVE")=="1": expected.add("EditionArchiveJourneyTests")
               if os.environ.get("IRL_ONBOARDING_FIGURE_TESTS")=="1": expected.add("OnboardingFigureJourneyTests")
               if os.environ.get("IRL_HERO_TESTS")=="1": expected.update({"CharacterHeroLayoutTests","CharacterHeroJourneyTests","StoreFeatureJourneyTests"})
+              if sys.argv[2]=="avatar-test" and os.environ.get("IRL_AVATAR_SCOPE")=="recheck":
+                  expected={"PhotoAvatarRenderTests","PhotoAvatarJourneyTests","CollectorTurntableJourneyTests"}
+                  if counts["Passed"] != 4: sys.exit(1)
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
