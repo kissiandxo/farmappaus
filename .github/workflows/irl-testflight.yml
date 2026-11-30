@@ -1446,7 +1446,7 @@ jobs:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.operation == 'store-dashboard' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 38
     permissions: {}
     env:
