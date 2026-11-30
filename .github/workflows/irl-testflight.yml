@@ -880,7 +880,9 @@ jobs:
               process.exit(0);
             } catch(err) { console.log('Review submission stopped. '+err.message); process.exit(1); }
           }
-          const advancedTestNotes=Number(e.BUILD_NUMBER)>=6
+          const advancedTestNotes=Number(e.BUILD_NUMBER)>=7
+            ? 'Start with Character. Open Character studio, choose your own face and physique photos, and review the fitted collectible figure. Check the close-up, rotate the figure and select a muscle. Save, reopen and try removing the likeness. Photo processing is on your iPhone. In Training, log a set and finish the workout to check the XP receipt. In Analytics, try a food photo and correct the identified food or portion before saving the macros. Log water and an energy drink, then review their separate history and XP. Feedback is welcome on the figure’s appearance, muscle selection, photo estimates and recovery after closing the app.'
+            : Number(e.BUILD_NUMBER)>=6
             ? 'Open Analytics and log an energy drink using its label. Try multiple servings, a drink with no caffeine value, and editing or deleting an entry. Check the daily caffeine total and history. Log water and check your hydration reward and XP receipt. In the character studio, use face and physique photos, fit and save the character, rotate it and highlight muscles. Both journals and character photos stay on the device.'
             : Number(e.BUILD_NUMBER)>=5
             ? 'Create a photo avatar from the character muscle map. Choose a face photo and a physique photo, review the likeness and shape, then save. Rotate to view the side and back. Select different muscle groups to check the outlines and highlights. Reopen the app to check persistence, then remove the avatar. Processing takes place on the iPhone.'
