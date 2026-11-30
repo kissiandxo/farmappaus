@@ -1935,6 +1935,11 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/FoodLibraryJourneyTests)
               export IRL_FOOD_LIBRARY_TESTS=1
             fi
+            if [[ -f NativeTests/CardioWorkoutDistanceNativeTests.swift && -f UITests/CardioWorkoutDistanceJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/CardioWorkoutDistanceNativeTests -only-testing:ProjectIRLUITests/CardioWorkoutDistanceJourneyTests
+                          -only-testing:ProjectIRLUITests/CharacterJourneyTests/testHealthScopesAreOptionalAndIndividuallySelectable)
+              export IRL_WATCH_DISTANCE_TESTS=1
+            fi
             if [[ -f NativeTests/HealthForegroundRefreshTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/HealthForegroundRefreshTests)
               export IRL_FOREGROUND_HEALTH_TESTS=1
@@ -2121,6 +2126,7 @@ jobs:
               if os.environ.get("IRL_BARCODE_TESTS")=="1": expected.update({"ProductBarcodeVisionTests","ProductBarcodeJourneyTests"})
               if os.environ.get("IRL_FOOD_ENERGY_TESTS")=="1": expected.add("MealEnergyJourneyTests")
               if os.environ.get("IRL_FOOD_LIBRARY_TESTS")=="1": expected.add("FoodLibraryJourneyTests")
+              if os.environ.get("IRL_WATCH_DISTANCE_TESTS")=="1": expected.update({"CardioWorkoutDistanceNativeTests","CardioWorkoutDistanceJourneyTests","CharacterJourneyTests"})
               if os.environ.get("IRL_FOREGROUND_HEALTH_TESTS")=="1": expected.add("HealthForegroundRefreshTests")
               if os.environ.get("IRL_PHOTO_FOOD_TESTS")=="1": expected.update({"FoodPhotoJournalTests","FoodPhotoJourneyTests"})
               if expected-suites or sum(counts.values())!=counts["Passed"]: sys.exit(1)
@@ -2246,6 +2252,7 @@ jobs:
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
               elif journal and from_case("ProgressPhotoJourneyTests/testReviewDateCompareCancelDeleteAndErasePrivateProgressCopies"): allowed_labels=("ProgressPhotoComparison",)
+              elif journal and from_case("CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"): allowed_labels=("WatchCardioDistanceReview",)
               elif journal and from_case("CaffeineScanJourneyTests/testScannedDensitySurvivesBasisChangeAndRepeatedPortion"): allowed_labels=("CaffeinePhotoReview",)
               elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview",)
               elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
@@ -2296,6 +2303,7 @@ jobs:
           if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
+          if journal and "WatchCardioDistanceReview" in chosen: labels=labels+("WatchCardioDistanceReview",)
           if journal and "CaffeinePhotoReview" in chosen: labels=labels+("CaffeinePhotoReview",)
           if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
           if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
