@@ -1800,6 +1800,10 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/CalendarJourneyTests)
               export IRL_CALENDAR_TESTS=1
             fi
+            if [[ -f UITests/TrainingExportJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/TrainingExportJourneyTests)
+              export IRL_TRAINING_EXPORT=1
+            fi
             if [[ -f UITests/EmptyStatJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/EmptyStatJourneyTests)
               export IRL_EMPTY_STAT_TESTS=1
@@ -2023,6 +2027,7 @@ jobs:
               if os.environ.get("IRL_MEAL_COPY_TESTS")=="1": expected.add("MealCopyJourneyTests")
               if os.environ.get("IRL_CALENDAR_TESTS")=="1": expected.add("CalendarJourneyTests")
               if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
+              if os.environ.get("IRL_TRAINING_EXPORT")=="1": expected.add("TrainingExportJourneyTests")
               if os.environ.get("IRL_EMPTY_STAT_TESTS")=="1": expected.add("EmptyStatJourneyTests")
               if os.environ.get("IRL_MISSION_CHECKIN_TESTS")=="1": expected.add("MissionCheckInJourneyTests")
               if os.environ.get("IRL_CONVENIENCE_TESTS")=="1": expected.add("TrainingConvenienceJourneyTests")
@@ -2127,6 +2132,7 @@ jobs:
               if training:
                   if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
                   elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
+                  elif from_case("TrainingExportJourneyTests/testReviewSpreadsheetThenCancelSystemFilesExporter"): allowed_labels=("WorkoutSpreadsheetPreview",)
                   elif from_case("FocusSessionJourneyTests/testFocusTimerFromMissionBackgroundResumeAndExplicitCredit"): allowed_labels=("FocusTimerReady",)
                   elif from_case("MealCopyJourneyTests/testChoosePastMealAndReviewHalfPortionBeforeLogging"): allowed_labels=("RepeatMealPortion",)
                   else: continue
@@ -2191,6 +2197,7 @@ jobs:
               extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit")
               labels+=tuple(label for label in extras if label in chosen)
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
+          if training and "WorkoutSpreadsheetPreview" in chosen: labels=labels+("WorkoutSpreadsheetPreview",)
           if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
