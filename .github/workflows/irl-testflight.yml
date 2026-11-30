@@ -1741,6 +1741,13 @@ jobs:
                   name=str(att.get("suggestedHumanReadableName",""))
                   if avatar:
                       marker="AvatarFitSource" if from_case("PhotoAvatarRenderTests/testRenderCharacterTurntable") else "StoreStudioFitSource"
+                      if from_case("PhotoAvatarRenderTests/testRenderCharacterTurntable") and re.fullmatch(r"AvatarPalette(?:[_. -].*)?",name):
+                          fname=att.get("exportedFileName","")
+                          src=exports/fname
+                          if fname and pathlib.Path(fname).name==fname and not src.is_symlink() and src.is_file() and src.stat().st_size<=128:
+                              value=src.read_text(errors="ignore").strip().lower()
+                              if re.fullmatch(r"skin=[0-9a-f]{6} hair=[0-9a-f]{6}",value): print("Synthetic iPhone palette:",value)
+                          continue
                       if re.fullmatch(marker+r"(?:[_. -].*)?",name):
                           fname=att.get("exportedFileName","")
                           src=exports/fname
