@@ -258,7 +258,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      IRL_COMMIT: 6923f36251103cf11241c5b2829455230f6f1a84
+      IRL_COMMIT: 5be1e4b1852302cc0bae7c873c1c36d932bb85f3
     outputs:
       app: ${{ steps.apple.outputs.app }}
       number: ${{ steps.apple.outputs.number }}
@@ -392,8 +392,8 @@ jobs:
       group: ${{ (inputs.operation == 'device-compile' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 6923f36251103cf11241c5b2829455230f6f1a84
-      IRL_TREE: 74434f695742e0fbb79373b792090ed43bb29bcb
+      IRL_COMMIT: 5be1e4b1852302cc0bae7c873c1c36d932bb85f3
+      IRL_TREE: 8401701992fae54faa745c9afa2b7c1a8ad7ad77
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -1169,8 +1169,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      IRL_COMMIT: 6923f36251103cf11241c5b2829455230f6f1a84
-      IRL_TREE: 74434f695742e0fbb79373b792090ed43bb29bcb
+      IRL_COMMIT: 5be1e4b1852302cc0bae7c873c1c36d932bb85f3
+      IRL_TREE: 8401701992fae54faa745c9afa2b7c1a8ad7ad77
     steps:
       - *irl_verified_source
       - name: Validate the reviewed App Store screenshots
@@ -1551,8 +1551,8 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     env:
-      IRL_COMMIT: 6923f36251103cf11241c5b2829455230f6f1a84
-      IRL_TREE: 74434f695742e0fbb79373b792090ed43bb29bcb
+      IRL_COMMIT: 5be1e4b1852302cc0bae7c873c1c36d932bb85f3
+      IRL_TREE: 8401701992fae54faa745c9afa2b7c1a8ad7ad77
     steps:
       - *irl_xcode
       - *irl_verified_source
@@ -1614,8 +1614,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: 6923f36251103cf11241c5b2829455230f6f1a84
-      IRL_TREE: 74434f695742e0fbb79373b792090ed43bb29bcb
+      IRL_COMMIT: 5be1e4b1852302cc0bae7c873c1c36d932bb85f3
+      IRL_TREE: 8401701992fae54faa745c9afa2b7c1a8ad7ad77
     steps:
       - *irl_xcode
       - name: Fetch the sealed archive from this hosted Mac run
