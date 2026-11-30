@@ -107,8 +107,8 @@ jobs:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: c1ff1f32ad715bf1af50a9c8d80f3982d1e32568
-      IRL_TREE: 2bce8cb506929a810ea6104e0dca0130e0b75037
+      IRL_COMMIT: e101ad96782cd40a00a0bdc0a81f9bd01bcee464
+      IRL_TREE: 81136fb53eb16850b6ce4839bd9b59a8c93cb42f
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -247,7 +247,19 @@ jobs:
           security default-keychain -d user -s "$chain"
           unset pw
           if ! Scripts/upload-testflight.sh >"$RUNNER_TEMP/upload.log" 2>&1; then
-            grep -E ' error:|^error:|xcodebuild: error:' "$RUNNER_TEMP/upload.log" | cut -c1-500 | tail -20 || true
+            grep -E '^IRL signing stopped while| error:|^error:|xcodebuild: error:|^Unexpected signed identity or version' "$RUNNER_TEMP/upload.log" | cut -c1-500 | tail -20 || true
+            python3 - "$RUNNER_TEMP/upload.log" <<'PY'
+          import pathlib,re,sys
+          log=pathlib.Path(sys.argv[1]).read_text(errors='replace')
+          for marker in ['errSecInternalComponent','resource fork','unable to build chain','invalid signature',
+                         'code object is not signed','User interaction is not allowed','unsealed contents',
+                         'No signing certificate','invalid or unsupported format','export failed','validation failed',
+                         'No Accounts','No profiles for','No eligible profiles','does not support','signing certificate',
+                         'unknown option','unrecognized option','No such file or directory','bundle format is ambiguous',
+                         'object file format unrecognized','The specified item could not be found in the keychain']:
+              if marker.lower() in log.lower(): print('Xcode diagnostic: '+marker)
+          for code in sorted(set(re.findall(r'ITMS-[0-9]{4,8}',log))): print('Apple transport diagnostic: '+code)
+          PY
             exit 1
           fi
           if [[ "$IRL_EXPORT_DESTINATION" == upload ]]; then
@@ -338,8 +350,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: c1ff1f32ad715bf1af50a9c8d80f3982d1e32568
-      IRL_TREE: 2bce8cb506929a810ea6104e0dca0130e0b75037
+      IRL_COMMIT: e101ad96782cd40a00a0bdc0a81f9bd01bcee464
+      IRL_TREE: 81136fb53eb16850b6ce4839bd9b59a8c93cb42f
     steps:
       - *irl_xcode
       - *irl_verified_source
