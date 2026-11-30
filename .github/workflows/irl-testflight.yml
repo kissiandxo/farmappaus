@@ -506,6 +506,15 @@ jobs:
               if hashlib.sha256(candidates[0].read_bytes()).digest() != expected:
                   raise SystemExit(f"Production figure resource differs from the approved input: {name}")
               print(f"Verified {name} ({source.stat().st_size} bytes) in iPhone archive")
+          model = pathlib.Path("Resources/MobileNetV2Int8LUT.mlmodel")
+          if model.is_file():
+              compiled = app / "MobileNetV2Int8LUT.mlmodelc"
+              license = pathlib.Path("Resources/FoodModelLicense.txt")
+              if (not compiled.is_dir() or not any(p.is_file() and p.stat().st_size > 0 for p in compiled.rglob("*"))
+                  or not (app / license.name).is_file() or (app / license.name).read_bytes() != license.read_bytes()
+                  or (app / model.name).exists()):
+                  raise SystemExit("The release archive lacks its compiled food recognizer or matching license")
+              print("Verified compiled Core ML food model and matching license in iPhone archive")
           PYFIGURE
           if [[ -f Scripts/check-archive-privacy.py ]]; then python3 Scripts/check-archive-privacy.py "$app"; fi
           [[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == au.kissiandxo.projectirl ]]
