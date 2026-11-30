@@ -8,6 +8,11 @@ on:
         type: choice
         options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers]
         default: prepare
+      refresh_invitation:
+        description: Ask Apple to send an app-specific email to the selected internal testers
+        required: false
+        type: boolean
+        default: false
       existing_build:
         description: Exact build number to check for verify-existing
         required: false
@@ -297,6 +302,7 @@ jobs:
       - name: Verify Apple processing and set beta testing notes
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
+          REFRESH_INVITATION: ${{ inputs.refresh_invitation }}
           INVITE_TESTERS: ${{ inputs.operation == 'invite-testers' }}
           INVITE_TARGETS: ${{ inputs.operation == 'invite-testers' && secrets.IRL_INVITE_TARGETS || '' }}
           PREPARE_GROUP: ${{ inputs.operation == 'internal-group' }}
@@ -452,9 +458,15 @@ jobs:
             const emailOf=t=>norm(t.attributes.email);
             async function confirmInternal(tester,label) {
               const state=tester.attributes?.state||'UNKNOWN';
-              if (!['INVITED','ACCEPTED','INSTALLED'].includes(state)) {
+              if (e.REFRESH_INVITATION==='true' || !['INVITED','ACCEPTED','INSTALLED'].includes(state)) {
+                try {
                 await api('betaTesterInvitations',{},'POST',{type:'betaTesterInvitations',relationships:{app:{data:{type:'apps',id:e.APP_ID}},betaTester:{data:{type:'betaTesters',id:tester.id}}}});
-                console.log(label+'Apple accepted the targeted TestFlight email invitation.');
+                  console.log(label+'Apple accepted the targeted TestFlight email invitation.');
+                } catch(err) {
+                  if (!err.message.includes('HTTP 409')) throw err;
+                  const reason=(err.appleDetails||[]).join(' ').toLowerCase();
+                  console.log(label+'already verified in internal group; targeted email request returned a conflict. Accepted previously: '+reason.includes('already accepted')+'. Already invited: '+reason.includes('already invited')+'.');
+                }
               } else console.log(label+'internal tester status '+state+'.');
             }
             let usedExternal=false;
@@ -521,14 +533,17 @@ jobs:
                 const notes='IRL works offline and does not require an account. Create a character, open Training, log a set and finish a workout. The XP receipt, daily missions and Analytics update from the saved workout. Apple Health imports are optional and read-only.';
                 const attrs={demoAccountRequired:false};
                 if (!review.attributes.notes?.trim()) attrs.notes=notes;
-                if (review.attributes.demoAccountRequired!==false || attrs.notes)
-                  await api('betaAppReviewDetails/'+review.id,{},'PATCH',{type:'betaAppReviewDetails',id:review.id,attributes:attrs});
+
                 const locale=(await api('apps/'+e.APP_ID,{'fields[apps]':'primaryLocale'})).data.attributes.primaryLocale || 'en-AU';
                 const loc=(await all('apps/'+e.APP_ID+'/betaAppLocalizations',{'fields[betaAppLocalizations]':'locale,description,feedbackEmail'})).find(l=>l.attributes.locale===locale);
                 const description='Turn real workouts into character progression. Create a character, log sets, earn XP, complete daily missions and follow your training history. Please test your first workout, resuming a saved session and reviewing your weekly progress.';
                 if (!loc) await api('betaAppLocalizations',{},'POST',{type:'betaAppLocalizations',attributes:{locale,description},relationships:{app:{data:{type:'apps',id:e.APP_ID}}}});
                 else if (!loc.attributes.description?.trim()) await api('betaAppLocalizations/'+loc.id,{},'PATCH',{type:'betaAppLocalizations',id:loc.id,attributes:{description}});
-                console.log('External beta description and review instructions saved.');
+                console.log('External beta description verified.');
+                if (review.attributes.demoAccountRequired!==false || attrs.notes) {
+                  try { await api('betaAppReviewDetails/'+review.id,{},'PATCH',{type:'betaAppReviewDetails',id:review.id,attributes:attrs}); }
+                  catch(err) { if (!err.message.includes('ATTRIBUTE.REQUIRED')) throw err; console.log('Apple also requires contact details to save review notes.'); }
+                }
                 const missing=['contactFirstName','contactLastName','contactEmail','contactPhone'].filter(k=>!review.attributes[k]);
                 console.log('Missing review contact fields: '+(missing.join(', ')||'none')+'. Feedback mailbox configured: '+Boolean(loc?.attributes.feedbackEmail?.trim()));
                 try {
