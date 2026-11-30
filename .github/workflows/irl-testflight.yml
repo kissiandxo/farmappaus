@@ -292,7 +292,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      IRL_COMMIT: ${{ inputs.operation == 'action-check' && inputs.action_scope == 'spoken-date' && '41d8479a7fd2093d9808f862018b562e6a88dce2' || '86d39c1012e5960b51caf35f1b0b085de453f835' }}
+      IRL_COMMIT: 15ea3ff17375f9d8b1ad581b8bea7a2c63f24d72
     outputs:
       app: ${{ steps.apple.outputs.app }}
       number: ${{ steps.apple.outputs.number }}
@@ -434,8 +434,8 @@ jobs:
       group: ${{ (inputs.operation == 'device-compile' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
-      IRL_TREE: 67221a96144809887f0f7cd488dd17ef2d3dd844
+      IRL_COMMIT: 15ea3ff17375f9d8b1ad581b8bea7a2c63f24d72
+      IRL_TREE: ba70dd445cf7e817b1dc9155e36ab9ec3d160dc0
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -948,7 +948,7 @@ jobs:
             } catch(err) { console.log('Review submission stopped. '+err.message); process.exit(1); }
           }
           const advancedTestNotes=e.BUILD_NUMBER==='9'
-            ? "In Training, choose a custom date range for a workout spreadsheet. Compare the preview and exported rows with the selected first and last days. Check a workout saved on the day after the range stays outside both. Repeat with an exercise-history export if you have one.\n\nOpen Analytics and choose a historical month. Try stepping back and forward, then open a metric in larger text or with VoiceOver. Choose HRV and the 28-day window. Check that the ending date has a single Through label and the selected date can be read.\n\nPlease send TestFlight feedback with your iPhone model, iOS version, time zone and the dates you selected. You can describe a problem without attaching a personal export or photos."
+            ? "In Training, open Export workouts. Choose a custom date range and preview the spreadsheet. Check the first and last dates in the preview and CSV. A workout saved the next day should stay outside your selection. Try lifting and cardio records if you have both.\n\nOpen Analytics and choose a historical month. Try stepping back and forward, then open a metric in larger text or with VoiceOver. Choose HRV and the 28-day window. Check that the ending date has a single Through label and the selected date can be read.\n\nPlease send TestFlight feedback with your iPhone model, iOS version, time zone and the dates you selected. You can describe a problem without attaching a personal export or photos."
             : Number(e.BUILD_NUMBER)>=8
             ? "In Analytics, open Macros, photograph or choose one food, and review the portion before saving. Reopen the meal, clear one nutrient value, enter your correction and check the saved totals. Try editing a meal with calorie tracking turned off, then turn it back on to check the recorded energy.\n\nTry a workout or cardio distance in your preferred units. Clear the number, enter a new value, finish and reopen the record. On the Character screen, spin the collectible, select a muscle and open its training history.\n\nWith larger text, try the Character studio action in Profile and choose a metric under Analytics. To try reminders, choose a check-in in Profile. If alerts were previously declined, use Open notification settings to adjust the iPhone permission.\n\nPlease send TestFlight feedback with your iPhone model, iOS version and the steps you tried. You can describe any issue without attaching personal photos or health records."
             : Number(e.BUILD_NUMBER)>=7
@@ -1368,8 +1368,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
-      IRL_TREE: 67221a96144809887f0f7cd488dd17ef2d3dd844
+      IRL_COMMIT: 15ea3ff17375f9d8b1ad581b8bea7a2c63f24d72
+      IRL_TREE: ba70dd445cf7e817b1dc9155e36ab9ec3d160dc0
     steps:
       - *irl_verified_source
       - name: Validate the reviewed App Store screenshots
@@ -1750,8 +1750,8 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     env:
-      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
-      IRL_TREE: 67221a96144809887f0f7cd488dd17ef2d3dd844
+      IRL_COMMIT: 15ea3ff17375f9d8b1ad581b8bea7a2c63f24d72
+      IRL_TREE: ba70dd445cf7e817b1dc9155e36ab9ec3d160dc0
     steps:
       - *irl_xcode
       - *irl_verified_source
@@ -1818,8 +1818,8 @@ jobs:
       IRL_ACTION_SCOPE: ${{ inputs.action_scope || 'first-hour' }}
       IRL_JOURNAL_SCOPE: ${{ inputs.journal_scope || 'full' }}
       IRL_AVATAR_SCOPE: ${{ inputs.avatar_scope || 'full' }}
-      IRL_COMMIT: ${{ inputs.operation == 'action-check' && inputs.action_scope == 'spoken-date' && '41d8479a7fd2093d9808f862018b562e6a88dce2' || '86d39c1012e5960b51caf35f1b0b085de453f835' }}
-      IRL_TREE: ${{ inputs.operation == 'action-check' && inputs.action_scope == 'spoken-date' && 'c3a45a350cf184943348f3e1ce8e41d77d82d1c2' || '67221a96144809887f0f7cd488dd17ef2d3dd844' }}
+      IRL_COMMIT: 15ea3ff17375f9d8b1ad581b8bea7a2c63f24d72
+      IRL_TREE: ba70dd445cf7e817b1dc9155e36ab9ec3d160dc0
     steps:
       - *irl_xcode
       - name: Fetch the sealed archive from this hosted Mac run
