@@ -329,7 +329,9 @@ jobs:
               if (attempt<3 && method==='GET' && (res.status===429 || res.status>=500)) { await delay(5000*attempt); continue; }
               const error = await res.json().catch(()=>({}));
               const codes=(error.errors||[]).map(x=>String(x.code||'').replace(/[^A-Za-z0-9_.-]/g,'')).slice(0,4).join(', ');
-              throw Error('Apple returned HTTP '+res.status+' '+codes+' for '+path);
+              const problem=Error('Apple returned HTTP '+res.status+' '+codes+' for '+path);
+              problem.appleDetails=(error.errors||[]).map(x=>String(x.detail||''));
+              throw problem;
             }
           }
           async function inspectBuildUploads(get, appID, version, build, {deliveryID, startedAt} = {}) {
@@ -445,7 +447,8 @@ jobs:
             const base='betaGroups/'+group.id;
             if (!(await all(base+'/builds',{'fields[builds]':'version'})).some(b=>b.id===valid.id)) throw Error('Build unavailable to the internal group.');
             const members=()=>all(base+'/betaTesters',{'fields[betaTesters]':'email,state'});
-            const users=await all('users',{'fields[users]':'username,firstName'});
+            const userFields={'fields[users]':'username,firstName,roles,allAppsVisible'};
+            const users=await all('users',userFields);
             const emailOf=t=>norm(t.attributes.email);
             for (const [i,target] of targets.entries()) {
               const label='Recipient '+(i+1)+': ';
@@ -463,6 +466,9 @@ jobs:
               const address=email || [...emails][0];
               const existing=(await members()).find(t=>emailOf(t)===address);
               if (existing) { console.log(label+'already in IRL Internal.'); continue; }
+              const teamUser=foundUsers.find(u=>norm(u.attributes.username)===address);
+              const hasRole=teamUser?.attributes.roles?.some(role=>['ACCOUNT_HOLDER','ADMIN','APP_MANAGER','DEVELOPER','MARKETING'].includes(role));
+              const appVisible=teamUser && (teamUser.attributes.allAppsVisible || (await all('users/'+teamUser.id+'/visibleApps',{'fields[apps]':'bundleId'})).some(app=>app.id===e.APP_ID));
               const tester=testers.find(t=>emailOf(t)===address);
               try {
                 if (tester) await api(base+'/relationships/betaTesters',{},'POST',[{type:'betaTesters',id:tester.id}]);
@@ -470,7 +476,14 @@ jobs:
                   relationships:{betaGroups:{data:[{type:'betaGroups',id:group.id}]}}});
               } catch(err) {
                 if (!(await members()).some(t=>emailOf(t)===address)) {
-                  console.log(label+'internal enrollment unavailable. Team account matched: '+String(foundUsers.length>0)+'. '+err.message.replace(/for .+$/,''));
+                  console.log(label+'internal enrollment unavailable. Team account matched: '+String(Boolean(teamUser))+'; eligible role: '+String(Boolean(hasRole))+'; app visible: '+String(Boolean(appVisible))+'; existing tester: '+String(Boolean(tester))+'. '+err.message.replace(/for .+$/,''));
+                    const safe = text => {
+                      for (const value of [address,teamUser?.attributes.firstName,target.firstName,...users.map(u=>u.attributes.username)].filter(Boolean)) {
+                        text=text.replaceAll(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),'[redacted]');
+                      }
+                      return text.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+/gi,'[account]').replace(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/gi,'[id]').replace(/[\r\n]/g,' ').slice(0,350);
+                    };
+                    for (const detail of (err.appleDetails||[]).slice(0,2)) console.log(label+'Apple reason: '+safe(detail));
                   continue;
                 }
               }
