@@ -31,6 +31,11 @@ on:
         type: choice
         options: [xcode-27, macos-26]
         default: xcode-27
+      journal_scope:
+        description: Journal acceptance scope for the simulator run
+        type: choice
+        options: [full, recheck]
+        default: full
       snapshot_digest:
         description: SHA-256 of the short-lived, private source snapshot (release only)
         required: false
@@ -1718,6 +1723,7 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
+      IRL_JOURNAL_SCOPE: ${{ inputs.journal_scope || 'full' }}
       IRL_COMMIT: 4d2492b2c608f8ce6ad71444c53ef464a80eea82
       IRL_TREE: 3f7e3a099c9830d38a0ab199d06031e7e68cf2f8
     steps:
@@ -2211,6 +2217,18 @@ jobs:
               selection+=(-only-testing:ProjectIRLTests/LiftBoardOfflineTests)
               export IRL_LIFT_BOARD_TESTS=1
             fi
+          elif [[ "$IRL_TEST_MODE" == 'journal-test' && "$IRL_JOURNAL_SCOPE" == 'recheck' ]]; then
+            # All five observed regressions plus the actual image classifier, crop, source barcode and foreground permissions.
+            # The general journal run keeps its complete domain and interface coverage.
+            selection+=(-only-testing:ProjectIRLTests/ProgressPhotoTests
+                        -only-testing:ProjectIRLUITests/ProgressPhotoJourneyTests
+                        -only-testing:ProjectIRLUITests/CardioWorkoutDistanceJourneyTests
+                        -only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests
+                        -only-testing:ProjectIRLTests/FoodPhotoJournalTests
+                        -only-testing:ProjectIRLTests/MealPhotoRegionVisionTests
+                        -only-testing:ProjectIRLUITests/FoodPhotoJourneyTests
+                        -only-testing:ProjectIRLTests/ProductBarcodeVisionTests
+                        -only-testing:ProjectIRLTests/HealthForegroundRefreshTests)
           elif [[ "$IRL_TEST_MODE" == 'journal-test' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
@@ -2405,7 +2423,7 @@ jobs:
               work=Path(os.environ["RUNNER_TEMP"])/"irl-qa"
               device=json.loads((work/"runtime.json").read_text())
               metadata={
-                  "version":1, "mode":sys.argv[2], "passed":counts["Passed"], "suites":sorted(suites),
+                  "version":1, "mode":sys.argv[2], "journalScope":os.environ.get("IRL_JOURNAL_SCOPE") if sys.argv[2]=="journal-test" else None, "passed":counts["Passed"], "suites":sorted(suites),
                   "source":os.environ["IRL_COMMIT"], "tree":os.environ["IRL_TREE"],
                   "workflow":os.environ["GITHUB_SHA"], "run":int(os.environ["GITHUB_RUN_ID"]),
                   "attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]), **device,
@@ -2459,6 +2477,10 @@ jobs:
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if sys.argv[2]=="journal-test":
               expected={"MealRecognitionTests"}
+              if os.environ.get("IRL_JOURNAL_SCOPE")=="recheck":
+                  expected={"ProgressPhotoTests","ProgressPhotoJourneyTests","CardioWorkoutDistanceJourneyTests",
+                            "EnergyDrinkJourneyTests","FoodPhotoJournalTests","MealPhotoRegionVisionTests",
+                            "FoodPhotoJourneyTests","ProductBarcodeVisionTests","HealthForegroundRefreshTests"}
               if os.environ.get("IRL_BOTTLE_TESTS")=="1": expected.update({"WaterShortcutTests","WaterBottleJourneyTests"})
               if os.environ.get("IRL_CAFFEINE_SCAN_TESTS")=="1": expected.update({"CaffeineScanVisionTests","CaffeineScanJourneyTests"})
               if os.environ.get("IRL_MEAL_PREP_TESTS")=="1": expected.add("MealPrepJourneyTests")
