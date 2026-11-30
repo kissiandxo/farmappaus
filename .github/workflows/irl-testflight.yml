@@ -898,7 +898,7 @@ jobs:
             const declaration = await readDeclaration();
             if (declaration?.type !== 'ageRatingDeclarations' || !declaration.id) throw new Error('Missing age declaration resource');
 
-            // Archive under review: health and fitness journaling; community is unconfigured.
+            // Public build: ongoing approved lift rankings publish optional athlete aliases; direct chat is unavailable.
             // Journal images and notes are private. System sharing is user-initiated and off-app.
             // Personal missions have no competition with other players. The local model selects a
             // grounded progress fact; it offers no medical diagnosis, treatment, or freeform chat.
@@ -908,7 +908,7 @@ jobs:
               parentalControls: false,
               ageAssurance: false,
               unrestrictedWebAccess: false,
-              userGeneratedContent: false,
+              userGeneratedContent: true,
               messagingAndChat: false,
               advertising: false,
               socialMedia: false,
@@ -916,7 +916,7 @@ jobs:
               sharedLocation: false,
               datingAndRelationships: false,
               alcoholTobaccoOrDrugUseOrReferences: 'NONE',
-              contests: 'NONE',
+              contests: 'FREQUENT_OR_INTENSE',
               gambling: false,
               gamblingSimulated: 'NONE',
               lootBox: false,
