@@ -39,7 +39,7 @@ on:
       action_scope:
         description: Test first-hour touch actions or first-permission reminder delivery on a newly created iPhone
         type: choice
-        options: [first-hour, notifications]
+        options: [first-hour, notifications, candidate]
         default: first-hour
       journal_scope:
         description: Journal acceptance scope for the simulator run
@@ -1800,6 +1800,7 @@ jobs:
           first_narrow=tuple("FirstHourNarrow"+tab for tab in tabs)
           if audit: labels=audit_standard+audit_large
           if action: labels=("FirstOptInMealRoute","RestNotificationReturn") if os.environ.get("IRL_ACTION_SCOPE")=="notifications" else first_standard+first_large
+          if action and os.environ.get("IRL_ACTION_SCOPE")=="candidate": labels=("SavedFractionalEffort","WatchCardioDistanceReview","PrivateLiftReviewHistory")
           if compact: labels=first_narrow
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
@@ -1849,6 +1850,11 @@ jobs:
                   else: continue
               elif compact and from_case("FirstHourJourneyTests/testFirstHourOnNarrowiPhone"): allowed_labels=first_narrow+("FirstHourNarrowStats",)
               elif audit and from_case("ScrolledRowAccessibilityTests/testContrastWithWorkoutSeasonalAndJournalRowsFullyOnscreen"): allowed_labels=("ScrolledTraining","ScrolledMissions","ScrolledAnalytics")
+              elif action and os.environ.get("IRL_ACTION_SCOPE")=="candidate":
+                  if from_case("TrainingConvenienceJourneyTests/testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport"): allowed_labels=("SavedFractionalEffort",)
+                  elif from_case("CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"): allowed_labels=("WatchCardioDistanceReview",)
+                  elif from_case("LiftReviewHistoryJourneyTests/testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail"): allowed_labels=("PrivateLiftReviewHistory",)
+                  else: continue
               elif action and os.environ.get("IRL_ACTION_SCOPE")=="notifications" and from_case("ReminderDeliveryJourneyTests/testExplicitPermissionSchedulesMealAndRestAndTappingBothPreservesWorkout"): allowed_labels=labels
               elif audit and from_case("ReminderNavigationTests/testNotificationDenialAndSettingsRecoveryKeepTrackingAvailable"): allowed_labels=("ReminderMealRoute",)
               elif (action or audit) and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
@@ -2247,6 +2253,18 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests)
               export IRL_CONVENIENCE_TESTS=1
             fi
+          elif [[ "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" == 'candidate' ]]; then
+            export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1
+            selection+=(
+              -only-testing:ProjectIRLTests/CardioWorkoutDistanceNativeTests/testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance
+              -only-testing:ProjectIRLTests/LiftBoardOfflineTests/testAnOlderHTTP200CannotRepublishAWithdrawnLiftFromAnotherReader
+              -only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests/testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport
+              -only-testing:ProjectIRLUITests/LiftReviewHistoryJourneyTests/testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail
+              -only-testing:ProjectIRLUITests/ExperienceAuditTests/testLargeAnalyticsControlsCanSelectAMetricAndDateWindow
+              -only-testing:ProjectIRLUITests/EditionArchiveJourneyTests/testWaterLevelUpOpensTheNewEditionAndItsActualReceipt
+              -only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests/testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos
+              -only-testing:ProjectIRLUITests/CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt
+            )
           elif [[ "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" == 'notifications' ]]; then
             export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1 TEST_RUNNER_TRAIN4XP_NOTIFICATION_ALLOW=1
             selection+=(-only-testing:ProjectIRLUITests/ReminderDeliveryJourneyTests/testExplicitPermissionSchedulesMealAndRestAndTappingBothPreservesWorkout)
@@ -2456,7 +2474,7 @@ jobs:
           if [[ ( "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'privacy-test' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPNative.xcscheme ]]; then
             scheme=Train4XPNative
           fi
-          if [[ ( "$IRL_TEST_MODE" == 'action-check' || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'store-dashboard' || "$IRL_TEST_MODE" == 'store-journey' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPScreens.xcscheme ]]; then
+          if [[ ( "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" != candidate || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'store-dashboard' || "$IRL_TEST_MODE" == 'store-journey' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPScreens.xcscheme ]]; then
             scheme=Train4XPScreens
           fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme "$scheme" -configuration "$configuration" ENABLE_TESTABILITY=YES \
@@ -2549,7 +2567,10 @@ jobs:
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
-          if sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="notifications":
+          if sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="candidate":
+              expected_methods={"testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance","testAnOlderHTTP200CannotRepublishAWithdrawnLiftFromAnotherReader","testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport","testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail","testLargeAnalyticsControlsCanSelectAMetricAndDateWindow","testWaterLevelUpOpensTheNewEditionAndItsActualReceipt","testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos","testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"}
+              if expected_methods!=passed_methods or sum(counts.values())!=counts["Passed"] or counts["Passed"]!=len(expected_methods): sys.exit(1)
+          elif sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="notifications":
               if counts["Passed"]!=1 or sum(counts.values())!=1 or suites!={"ReminderDeliveryJourneyTests"}: sys.exit(1)
           elif sys.argv[2]=="action-check":
               expected={"FirstHourJourneyTests"}
