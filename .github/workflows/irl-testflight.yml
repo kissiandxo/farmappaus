@@ -494,7 +494,8 @@ jobs:
           app = pathlib.Path(sys.argv[1])
           sources = [pathlib.Path("Core/FigureAssets") / name for name in ("CollectorHead.txpmesh","CollectorHands.json")]
           sources += [path for path in (pathlib.Path("Core/FigureAssets/CollectorBody.txpmesh"),
-                                        pathlib.Path("Core/FoodAssets/USDAFoods.json")) if path.is_file()]
+                                        pathlib.Path("Core/FoodAssets/USDAFoods.json"),
+                                        pathlib.Path("Core/FoodAssets/PackageLabels.fdc")) if path.is_file()]
           for source in sources:
               name = source.name
               candidates = [path for path in (app / name, app / source.parent.name / name) if path.is_file()]
@@ -1763,6 +1764,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
             selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests)
+            if [[ -f UITests/MealEnergyJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/MealEnergyJourneyTests)
+              export IRL_FOOD_ENERGY_TESTS=1
+            fi
             if [[ -f UITests/FoodLibraryJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/FoodLibraryJourneyTests)
               export IRL_FOOD_LIBRARY_TESTS=1
@@ -1820,6 +1825,14 @@ jobs:
                         -only-testing:ProjectIRLUITests/StoreFeatureJourneyTests/testOpeningTheMapKeepsTheMuscleAndAngleTouchedOnTheDashboard)
             export IRL_HERO_TESTS=1
           fi
+          if [[ ( "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' ) && -f NativeTests/CollectorTurntableTests.swift ]]; then
+            selection+=(-only-testing:ProjectIRLTests/CollectorTurntableTests)
+            export IRL_COLLECTOR_MOVIE=1
+          fi
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' && -f UITests/CollectorTurntableJourneyTests.swift ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/CollectorTurntableJourneyTests)
+            export IRL_MOVIE_JOURNEY=1
+          fi
           configuration=Debug
           if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
@@ -1874,6 +1887,8 @@ jobs:
           if avatar:
               expected={"PhotoAvatarRenderTests","CharacterSceneTests","PhotoAvatarVaultTests","AvatarPhotoAnalysisTests","PhotoAvatarJourneyTests"}
               if sys.argv[2]=="avatar-core": expected={"AvatarPhotoAnalysisTests","PhotoAvatarRenderTests"}
+              if os.environ.get("IRL_COLLECTOR_MOVIE")=="1": expected.add("CollectorTurntableTests")
+              if os.environ.get("IRL_MOVIE_JOURNEY")=="1": expected.add("CollectorTurntableJourneyTests")
               if os.environ.get("IRL_COLLECTOR_POSTER")=="1": expected.add("CollectorPosterTests")
               if os.environ.get("IRL_POSTER_JOURNEY")=="1": expected.add("CollectorPosterJourneyTests")
               if os.environ.get("IRL_HERO_TESTS")=="1": expected.update({"CharacterHeroLayoutTests","CharacterHeroJourneyTests","StoreFeatureJourneyTests"})
@@ -1896,6 +1911,7 @@ jobs:
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if sys.argv[2]=="journal-test":
               expected={"MealRecognitionTests"}
+              if os.environ.get("IRL_FOOD_ENERGY_TESTS")=="1": expected.add("MealEnergyJourneyTests")
               if os.environ.get("IRL_FOOD_LIBRARY_TESTS")=="1": expected.add("FoodLibraryJourneyTests")
               if os.environ.get("IRL_FOREGROUND_HEALTH_TESTS")=="1": expected.add("HealthForegroundRefreshTests")
               if os.environ.get("IRL_PHOTO_FOOD_TESTS")=="1": expected.update({"FoodPhotoJournalTests","FoodPhotoJourneyTests"})
@@ -1988,6 +2004,8 @@ jobs:
               elif from_case(test): allowed_labels=labels+figure_labels if avatar else labels
               elif avatar and from_case("CharacterHeroJourneyTests/testCollectorCardKeepsTheFullAthleteAndWorkoutActionOnScreen"): allowed_labels=("CollectorDashboard",)
               elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
+              elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable",)
+              elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview",)
               elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
@@ -2030,7 +2048,7 @@ jobs:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview")
               labels+=tuple(label for label in extras if label in chosen)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
@@ -2039,14 +2057,20 @@ jobs:
           for label in labels:
               src=chosen[label]; dest=screens/(label+".png")
               if not (0 < src.stat().st_size <= 40*1024*1024): raise SystemExit("Unexpected screen size")
+              if label=="CollectorTurntable":
+                  movie=src.read_bytes()
+                  if len(movie)<32 or movie[4:8]!=b"ftyp": raise SystemExit("Invalid native turntable container")
+                  (screens/"CollectorTurntable.mp4").write_bytes(movie)
+                  continue
               subprocess.run(["/usr/bin/sips","-s","format","png",str(src),"--out",str(dest)],check=True,
                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
               if not dest.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"): raise SystemExit("PNG conversion failed")
           stream=io.BytesIO()
           with tarfile.open(fileobj=stream,mode="w:gz") as archive:
               for label in labels:
-                  data=(screens/(label+".png")).read_bytes()
-                  entry=tarfile.TarInfo(label+".png"); entry.size=len(data); entry.mode=0o600
+                  filename=label+(".mp4" if label=="CollectorTurntable" else ".png")
+                  data=(screens/filename).read_bytes()
+                  entry=tarfile.TarInfo(filename); entry.size=len(data); entry.mode=0o600
                   archive.addfile(entry,io.BytesIO(data))
           public=w/"recipient.pem"; public.write_text(os.environ["IRL_QA_PUBLIC_KEY"].strip()+"\n")
           def run(cmd,data):
