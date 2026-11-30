@@ -1726,6 +1726,10 @@ jobs:
               selection+=(-only-testing:ProjectIRLTests/TrainingRoutinePersistenceTests -only-testing:ProjectIRLUITests/TrainingRoutineBuilderJourneyTests)
               export IRL_ROUTINE_BUILDER_TESTS=1
             fi
+            if [[ -f NativeTests/FocusSessionPersistenceTests.swift && -f UITests/FocusSessionJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/FocusSessionPersistenceTests -only-testing:ProjectIRLUITests/FocusSessionJourneyTests)
+              export IRL_FOCUS_SESSION_TESTS=1
+            fi
             if [[ -f UITests/TrainingBreakJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/TrainingBreakJourneyTests)
               export IRL_BREAK_TESTS=1
@@ -1764,6 +1768,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
             selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests)
+            if [[ -f NativeTests/ProductBarcodeVisionTests.swift && -f UITests/ProductBarcodeJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/ProductBarcodeVisionTests -only-testing:ProjectIRLUITests/ProductBarcodeJourneyTests)
+              export IRL_BARCODE_TESTS=1
+            fi
             if [[ -f UITests/MealEnergyJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/MealEnergyJourneyTests)
               export IRL_FOOD_ENERGY_TESTS=1
@@ -1897,6 +1905,7 @@ jobs:
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
+              if os.environ.get("IRL_FOCUS_SESSION_TESTS")=="1": expected.update({"FocusSessionPersistenceTests","FocusSessionJourneyTests"})
               if os.environ.get("IRL_BREAK_TESTS")=="1": expected.add("TrainingBreakJourneyTests")
               if os.environ.get("IRL_FINISH_TESTS")=="1": expected.add("FigureFinishJourneyTests")
               if os.environ.get("IRL_TRAINING_DRAFT_TESTS")=="1": expected.update({"TrainingDraftPersistenceTests","GamePersistenceTests","PhotoAvatarVaultTests"})
@@ -1911,6 +1920,7 @@ jobs:
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if sys.argv[2]=="journal-test":
               expected={"MealRecognitionTests"}
+              if os.environ.get("IRL_BARCODE_TESTS")=="1": expected.update({"ProductBarcodeVisionTests","ProductBarcodeJourneyTests"})
               if os.environ.get("IRL_FOOD_ENERGY_TESTS")=="1": expected.add("MealEnergyJourneyTests")
               if os.environ.get("IRL_FOOD_LIBRARY_TESTS")=="1": expected.add("FoodLibraryJourneyTests")
               if os.environ.get("IRL_FOREGROUND_HEALTH_TESTS")=="1": expected.add("HealthForegroundRefreshTests")
@@ -1995,6 +2005,7 @@ jobs:
               if training:
                   if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
                   elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
+                  elif from_case("FocusSessionJourneyTests/testFocusTimerFromMissionBackgroundResumeAndExplicitCredit"): allowed_labels=("FocusTimerReady",)
                   elif from_case("MealCopyJourneyTests/testChoosePastMealAndReviewHalfPortionBeforeLogging"): allowed_labels=("RepeatMealPortion",)
                   else: continue
               elif audit:
@@ -2050,6 +2061,7 @@ jobs:
           if avatar:
               extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview")
               labels+=tuple(label for label in extras if label in chosen)
+          if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
           if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
