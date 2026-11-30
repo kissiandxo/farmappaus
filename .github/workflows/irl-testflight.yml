@@ -1598,7 +1598,9 @@ jobs:
           import pathlib, subprocess, sys
           work=pathlib.Path(sys.argv[1])
           core=sorted(str(p) for p in pathlib.Path("Core").rglob("*.swift"))
-          subprocess.run(["xcrun","swiftc","-parse-as-library",*core,"App/AvatarPhotoAnalysis.swift","App/PortraitRaster.swift",str(work/"Probe.swift"),"-o",str(work/"probe")],check=True)
+          adapter=["App/AvatarPhotoAnalysis.swift","App/PortraitRaster.swift"]
+          if pathlib.Path("App/PortraitInputCheck.swift").is_file(): adapter.append("App/PortraitInputCheck.swift")
+          subprocess.run(["xcrun","swiftc","-parse-as-library",*core,*adapter,str(work/"Probe.swift"),"-o",str(work/"probe")],check=True)
           PYSWIFT
           "$RUNNER_TEMP/irl-probe/probe"
   
@@ -1652,9 +1654,9 @@ jobs:
                       choices.append((version,d["name"] in {"iPhone 17 Pro","iPhone 16 Pro","iPhone 17"},d["state"]=="Booted",d["name"],d["udid"],d.get("deviceTypeIdentifier",""),key))
           if not choices: raise SystemExit("No available iOS 17+ iPhone simulator")
           version,_,_,model,udid,deviceType,runtime=max(choices)
-          if os.environ["IRL_TEST_MODE"] in {"avatar-test","experience-audit","journal-test"}:
+          if os.environ["IRL_TEST_MODE"] in {"avatar-test","experience-audit","journal-test","training-test"}:
               if not deviceType: raise SystemExit("Missing simulator device type")
-              name={"avatar-test":"Train4XP Photo QA","experience-audit":"Train4XP Accessibility QA","journal-test":"Train4XP Journal QA"}[os.environ["IRL_TEST_MODE"]]
+              name={"avatar-test":"Train4XP Photo QA","experience-audit":"Train4XP Accessibility QA","journal-test":"Train4XP Journal QA","training-test":"Train4XP Training QA"}[os.environ["IRL_TEST_MODE"]]
               udid=subprocess.check_output(["xcrun","simctl","create",name,deviceType,runtime],text=True).strip()
               if not re.fullmatch(r"[0-9a-fA-F-]{36}",udid): raise SystemExit("Unable to create a dedicated simulator")
           from pathlib import Path
@@ -1664,8 +1666,11 @@ jobs:
           print(udid)
           PY
           )"
-          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' ]]; then
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'training-test' ]]; then
             trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
+          fi
+          if [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
+            export TEST_RUNNER_TRAIN4XP_ACTIVITY_FIXTURE=1
           fi
           if [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
             export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1
@@ -1718,6 +1723,10 @@ jobs:
               selection+=(-only-testing:ProjectIRLTests/CollectorKitSceneTests -only-testing:ProjectIRLUITests/KitCollectionJourneyTests)
               export IRL_KIT_TESTS=1
             fi
+            if [[ -f NativeTests/WorkoutLiveSystemTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/WorkoutLiveSystemTests)
+              export IRL_SYSTEM_ACTIVITY_TESTS=1
+            fi
             if [[ -f NativeTests/TrainingDraftPersistenceTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/TrainingDraftPersistenceTests -only-testing:ProjectIRLTests/GamePersistenceTests -only-testing:ProjectIRLTests/PhotoAvatarVaultTests)
               export IRL_TRAINING_DRAFT_TESTS=1
@@ -1768,6 +1777,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
             selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests)
+            if [[ -f NativeTests/MealPhotoRegionVisionTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/MealPhotoRegionVisionTests)
+              export IRL_FOOD_CROP_TESTS=1
+            fi
             if [[ -f NativeTests/ProductBarcodeVisionTests.swift && -f UITests/ProductBarcodeJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/ProductBarcodeVisionTests -only-testing:ProjectIRLUITests/ProductBarcodeJourneyTests)
               export IRL_BARCODE_TESTS=1
@@ -1860,7 +1873,7 @@ jobs:
               with open(sys.argv[1]) as f: data=json.load(f)
           except (ValueError,OSError):
               print("No structured XCTest case summary available."); sys.exit(1 if avatar else 0)
-          counts=collections.Counter(); suites=set()
+          counts=collections.Counter(); suites=set(); skipped_cases=[]
           def visit(x):
               if isinstance(x,list):
                   for v in x: visit(v)
@@ -1871,6 +1884,7 @@ jobs:
                       counts[state]+=1
                       name=x.get("nodeIdentifier") or x.get("name") or "Unknown"
                       if state=="Failed" and re.fullmatch(r"[A-Za-z0-9_./() -]{1,190}",name): print("Failed test:",name)
+                      if state=="Skipped": skipped_cases.append(str(x.get("nodeIdentifier","")))
                       if state=="Passed":
                           for key in ("nodeIdentifier","nodeIdentifierURL"):
                               path=urllib.parse.unquote(str(x.get(key,"")))
@@ -1906,6 +1920,13 @@ jobs:
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
               if os.environ.get("IRL_FOCUS_SESSION_TESTS")=="1": expected.update({"FocusSessionPersistenceTests","FocusSessionJourneyTests"})
+              supported_skips=0
+              if os.environ.get("IRL_SYSTEM_ACTIVITY_TESTS")=="1":
+                  unsupported=[case for case in skipped_cases if "WorkoutLiveSystemTests/testDisposableSimulatorCreatesUpdatesAndEndsTheActualOptInLiveActivity" in case]
+                  if len(unsupported)==1:
+                      supported_skips=1
+                      print("ActivityKit lifecycle was skipped on this simulator. Physical device verification remains.")
+                  else: expected.add("WorkoutLiveSystemTests")
               if os.environ.get("IRL_BREAK_TESTS")=="1": expected.add("TrainingBreakJourneyTests")
               if os.environ.get("IRL_FINISH_TESTS")=="1": expected.add("FigureFinishJourneyTests")
               if os.environ.get("IRL_TRAINING_DRAFT_TESTS")=="1": expected.update({"TrainingDraftPersistenceTests","GamePersistenceTests","PhotoAvatarVaultTests"})
@@ -1916,10 +1937,11 @@ jobs:
               if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
               if os.environ.get("IRL_CONVENIENCE_TESTS")=="1": expected.add("TrainingConvenienceJourneyTests")
               if missing:=expected-suites: print("Missing passing training suites:",", ".join(sorted(missing))); sys.exit(1)
-              if sum(counts.values())!=counts["Passed"]: sys.exit(1)
+              if sum(counts.values())!=counts["Passed"]+supported_skips: sys.exit(1)
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if sys.argv[2]=="journal-test":
               expected={"MealRecognitionTests"}
+              if os.environ.get("IRL_FOOD_CROP_TESTS")=="1": expected.add("MealPhotoRegionVisionTests")
               if os.environ.get("IRL_BARCODE_TESTS")=="1": expected.update({"ProductBarcodeVisionTests","ProductBarcodeJourneyTests"})
               if os.environ.get("IRL_FOOD_ENERGY_TESTS")=="1": expected.add("MealEnergyJourneyTests")
               if os.environ.get("IRL_FOOD_LIBRARY_TESTS")=="1": expected.add("FoodLibraryJourneyTests")
