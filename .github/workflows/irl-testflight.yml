@@ -2445,7 +2445,7 @@ jobs:
               with open(sys.argv[1]) as f: data=json.load(f)
           except (ValueError,OSError):
               print("No structured XCTest case summary available."); sys.exit(1 if avatar or sys.argv[2] in {"privacy-test","action-check"} else 0)
-          counts=collections.Counter(); suites=set(); skipped_cases=[]
+          counts=collections.Counter(); suites=set(); passed_methods=set(); skipped_cases=[]
           def visit(x):
               if isinstance(x,list):
                   for v in x: visit(v)
@@ -2458,6 +2458,7 @@ jobs:
                       if state=="Failed" and re.fullmatch(r"[A-Za-z0-9_./() -]{1,190}",name): print("Failed test:",name)
                       if state=="Skipped": skipped_cases.append(str(x.get("nodeIdentifier","")))
                       if state=="Passed":
+                          passed_methods.add(str(name).rsplit("/",1)[-1].removesuffix("()"))
                           for key in ("nodeIdentifier","nodeIdentifierURL"):
                               path=urllib.parse.unquote(str(x.get(key,"")))
                               suites.update(re.findall(r"(?:^|[./])([A-Za-z0-9_]+Tests)/test",path))
@@ -2486,7 +2487,12 @@ jobs:
                   expected.update({"ProgressPhotoTests","PhotoAvatarVaultTests","CollectorTurntableTests","RoutineFileNativeTests",
                                    "WorkoutCardHandoffNativeTests","FitnessFileHandoffNativeTests","HealthForegroundRefreshTests",
                                    "ProgressCardHandoffTests","LiftReviewHistoryNativeTests"})
-                  if counts["Passed"]<27: sys.exit(1)
+                  required_methods={"testClearSpectacleRimsKeepTheFaceVisibleAndOpaqueEyeCoversRequireAnotherPortrait",
+                                    "testTiltedOrMirroredOneEyeProfileCannotUseItsEarAsTheSecondEye",
+                                    "testClearFullBodyPhotoProducesAnImageDerivedSilhouette",
+                                    "testJointGeometryAndDepthTestedMuscleTintPreserveTheFigure",
+                                    "testCollectorTankShouldersRemainHighlightedDuringAnOrbit","testRenderCharacterTurntable"}
+                  if required_methods-passed_methods: sys.exit(1)
               if os.environ.get("IRL_COLLECTOR_MOVIE")=="1": expected.add("CollectorTurntableTests")
               if os.environ.get("IRL_MOVIE_JOURNEY")=="1": expected.add("CollectorTurntableJourneyTests")
               if os.environ.get("IRL_COLLECTOR_POSTER")=="1": expected.add("CollectorPosterTests")
