@@ -276,6 +276,7 @@ jobs:
     steps:
       - name: Prepare IRL identifiers and check its TestFlight record
         id: apple
+        if: ${{ !contains(fromJSON('["simulator","store-test","store-journey","store-dashboard","avatar-test","avatar-core","avatar-probe","journal-test","training-test","experience-audit","compact-audit","privacy-test"]'), inputs.operation) }}
         env:
           IRL_OPERATION: ${{ inputs.operation }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
