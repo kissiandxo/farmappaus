@@ -58,7 +58,7 @@ env:
   IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","sign-check","device-compile","experience-audit","compact-audit","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'device-compile' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-status' && 'irl-read-retail-state' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'device-compile' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -311,11 +311,14 @@ jobs:
           async function identifier(id, name, capabilities) {
             const {data: ids} = await api('bundleIds', null, {'filter[identifier]':id});
             let item = ids.find(x => x.attributes.identifier === id);
+            const readOnly = ['store-status','inspect-existing','verify-existing'].includes(process.env.IRL_OPERATION);
+            if (readOnly && !item) throw Error('Requested read-only record has no registered bundle identifier.');
             if (!item) ({data:item}=await api('bundleIds', {type:'bundleIds',attributes:{identifier:id,name,platform:'IOS'}}));
             console.log('Apple registered identifier: ' + id);
             const {data:existing} = await api('bundleIds/'+encodeURIComponent(item.id)+'/bundleIdCapabilities');
             for (const cap of capabilities) {
               if (!existing.some(x=>x.attributes.capabilityType === cap)) {
+                if (readOnly) throw Error('Expected registered capability is absent during read-only inspection.');
                 await api('bundleIdCapabilities',{type:'bundleIdCapabilities', attributes:{capabilityType:cap},
                   relationships:{bundleId:{data:{type:'bundleIds',id:item.id}}}});
               }
