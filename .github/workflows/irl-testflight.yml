@@ -1775,6 +1775,10 @@ jobs:
             fi
             selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testOfflineWorkoutThroughMissionComplete
                         -only-testing:ProjectIRLUITests/WorkoutXPJourneyTests)
+            if [[ -f UITests/CardioJournalJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/CardioJournalJourneyTests)
+              export IRL_CARDIO_TESTS=1
+            fi
             if [[ -f NativeTests/FocusSessionPersistenceTests.swift && -f UITests/FocusSessionJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/FocusSessionPersistenceTests -only-testing:ProjectIRLUITests/FocusSessionJourneyTests)
               export IRL_FOCUS_SESSION_TESTS=1
@@ -1920,7 +1924,11 @@ jobs:
           configuration=Debug
           if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           native_start=$SECONDS
-          xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
+          scheme=ProjectIRL
+          if [[ ( "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'store-dashboard' || "$IRL_TEST_MODE" == 'store-journey' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPScreens.xcscheme ]]; then
+            scheme=Train4XPScreens
+          fi
+          xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme "$scheme" -configuration "$configuration" ENABLE_TESTABILITY=YES \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
             -resultBundlePath "$work/tests.xcresult" ${selection[@]+"${selection[@]}"} test > "$work/native.log" 2>&1 && native=0 || native=$?
@@ -1985,6 +1993,7 @@ jobs:
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests","CharacterJourneyTests","WorkoutXPJourneyTests"}
+              if os.environ.get("IRL_CARDIO_TESTS")=="1": expected.add("CardioJournalJourneyTests")
               if os.environ.get("IRL_FOCUS_SESSION_TESTS")=="1": expected.update({"FocusSessionPersistenceTests","FocusSessionJourneyTests"})
               supported_skips=0
               if os.environ.get("IRL_SYSTEM_ACTIVITY_TESTS")=="1":
