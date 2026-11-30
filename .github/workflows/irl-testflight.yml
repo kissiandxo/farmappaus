@@ -1639,7 +1639,7 @@ jobs:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ inputs.operation == 'compact-audit' && 'macos-26' || (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: ${{ contains(fromJSON('["avatar-test","training-test","experience-audit","compact-audit","journal-test"]'), inputs.operation) && 58 || 38 }}
     permissions: {}
     env:
