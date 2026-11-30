@@ -2024,6 +2024,9 @@ jobs:
           if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           native_start=$SECONDS
           scheme=ProjectIRL
+          if [[ "$IRL_TEST_MODE" == 'avatar-core' && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPNative.xcscheme ]]; then
+            scheme=Train4XPNative
+          fi
           if [[ ( "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'store-dashboard' || "$IRL_TEST_MODE" == 'store-journey' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPScreens.xcscheme ]]; then
             scheme=Train4XPScreens
           fi
