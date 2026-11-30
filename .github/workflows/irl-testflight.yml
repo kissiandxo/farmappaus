@@ -2247,6 +2247,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
             selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests)
+            if [[ -f NativeTests/JournalCameraPresentationTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLTests/JournalCameraPresentationTests)
+              export IRL_CAMERA_PRESENTATION=1
+            fi
             if [[ -f NativeTests/WaterShortcutTests.swift && -f UITests/WaterBottleJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/WaterShortcutTests -only-testing:ProjectIRLUITests/WaterBottleJourneyTests)
               export IRL_BOTTLE_TESTS=1
@@ -2501,6 +2505,7 @@ jobs:
                             "EnergyDrinkJourneyTests","FoodPhotoJournalTests","MealPhotoRegionVisionTests",
                             "FoodPhotoJourneyTests","ProductBarcodeVisionTests","HealthForegroundRefreshTests"}
               if os.environ.get("IRL_BOTTLE_TESTS")=="1": expected.update({"WaterShortcutTests","WaterBottleJourneyTests"})
+              if os.environ.get("IRL_CAMERA_PRESENTATION")=="1": expected.add("JournalCameraPresentationTests")
               if os.environ.get("IRL_CAFFEINE_SCAN_TESTS")=="1": expected.update({"CaffeineScanVisionTests","CaffeineScanJourneyTests"})
               if os.environ.get("IRL_MEAL_PREP_TESTS")=="1": expected.add("MealPrepJourneyTests")
               if os.environ.get("IRL_LIQUID_FOOD_TESTS")=="1": expected.add("LiquidIngredientJourneyTests")
