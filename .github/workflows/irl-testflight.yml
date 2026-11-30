@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, external-review]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, external-review, store-status]
         default: prepare
       refresh_invitation:
         description: Ask Apple to send an app-specific email to the selected internal testers
@@ -295,20 +295,21 @@ jobs:
 
   processing:
     needs: [prepare, build]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'external-review')
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'external-review' || inputs.operation == 'store-status')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - name: Verify Apple processing and set beta testing notes
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
+          STORE_ACTION: ${{ inputs.operation == 'store-status' && inputs.operation || '' }}
           EXTERNAL_REVIEW: ${{ inputs.operation == 'external-review' }}
           REFRESH_INVITATION: ${{ inputs.refresh_invitation }}
           INVITE_TESTERS: ${{ inputs.operation == 'invite-testers' }}
           INVITE_TARGETS: ${{ inputs.operation == 'invite-testers' && secrets.IRL_INVITE_TARGETS || '' }}
           PREPARE_GROUP: ${{ inputs.operation == 'internal-group' }}
           INSPECT_ONLY: ${{ inputs.operation == 'inspect-existing' }}
-          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'external-review') && inputs.existing_build || needs.prepare.outputs.number }}
+          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers' || inputs.operation == 'external-review' || inputs.operation == 'store-status') && inputs.existing_build || needs.prepare.outputs.number }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
@@ -432,6 +433,34 @@ jobs:
           const link='https://appstoreconnect.apple.com/apps/'+e.APP_ID+'/testflight/ios/'+valid.id;
           appendFileSync(e.GITHUB_STEP_SUMMARY,'Verified [IRL 0.1.0 ('+e.BUILD_NUMBER+')]('+link+') in TestFlight.\n');
           console.log('Verified IRL TestFlight build '+e.BUILD_NUMBER+': '+link);
+          if (e.STORE_ACTION) {
+            try {
+              const app=(await api('apps/'+e.APP_ID,{'fields[apps]':'bundleId,primaryLocale,name'})).data;
+              if (app.attributes.bundleId!=='au.kissiandxo.projectirl') throw Error('Unexpected release target.');
+              const versions=(await api('apps/'+e.APP_ID+'/appStoreVersions',{'filter[platform]':'IOS','fields[appStoreVersions]':'versionString,appStoreState,releaseType,copyright',limit:'20'})).data;
+              console.log('iOS versions: '+JSON.stringify(versions.map(v=>({version:v.attributes.versionString,state:v.attributes.appStoreState,release:v.attributes.releaseType,copyrightFilled:Boolean(v.attributes.copyright)}))));
+              for(const v of versions) {
+                const locs=(await api('appStoreVersions/'+v.id+'/appStoreVersionLocalizations')).data;
+                for(const loc of locs) {
+                  const attrs=loc.attributes;
+                  console.log('Listing '+attrs.locale+' populated fields: '+['description','keywords','supportUrl','promotionalText'].filter(k=>attrs[k]).join(', '));
+                  const sets=(await api('appStoreVersionLocalizations/'+loc.id+'/appScreenshotSets')).data;
+                  for(const set of sets) console.log('Screenshot set '+set.attributes.screenshotDisplayType+' images: '+(await api('appScreenshotSets/'+set.id+'/appScreenshots')).data.length);
+                }
+              }
+              console.log('Apple external TestFlight state: '+(await api('builds/'+valid.id+'/buildBetaDetail')).data.attributes.externalBuildState);
+              const info=(await api('apps/'+e.APP_ID+'/appInfos')).data[0];
+              for(const item of (await api('appInfos/'+info.id+'/appInfoLocalizations')).data)
+                console.log('App info '+item.attributes.locale+' privacy policy set: '+Boolean(item.attributes.privacyPolicyUrl));
+              const pages=['appAvailabilityV2','appPriceSchedule'];
+              for(const p of pages) {
+                try { const d=await api('apps/'+e.APP_ID+'/'+p); console.log(p+': '+(d.data?'exists':'absent')); }
+                catch(err) {console.log(p+': '+err.message.replace(/ for .+$/,''));}
+              }
+              // Other store operations are inserted here after checking the current record.
+              process.exit(0);
+            } catch(err) { console.log('Store operation stopped: '+err.message); process.exit(1); }
+          }
           if (e.EXTERNAL_REVIEW==='true') {
             try {
               const detail=async()=> (await api('builds/'+valid.id+'/buildBetaDetail')).data;
