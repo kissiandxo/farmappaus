@@ -1147,8 +1147,10 @@ jobs:
               }
               const address=email || [...emails][0];
               const existing=(await members()).find(t=>emailOf(t)===address);
-              if (existing && target.referenceMatched) {
-                console.log(label+'previous internal membership verified; existing invitation retained.');
+              if (existing && (target.referenceMatched || e.REFRESH_INVITATION!=='true')) {
+                const status=existing.attributes.state;
+                const safeState=typeof status==='string' && /^[A-Z_]{1,30}$/.test(status) ? ' ('+status+')' : '';
+                console.log(label+'previous internal membership verified'+safeState+'; existing invitation retained.');
                 continue;
               }
               if (existing && (!target.sharedReferenceApps || internalHasBuild)) { await confirmInternal(existing,label); continue; }
