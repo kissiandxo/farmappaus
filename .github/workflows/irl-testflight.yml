@@ -6,7 +6,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers]
         default: prepare
       existing_build:
         description: Exact build number to check for verify-existing
@@ -290,16 +290,18 @@ jobs:
 
   processing:
     needs: [prepare, build]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group')
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.app != '' && ((needs.build.result == 'success' && (inputs.operation == 'release' || inputs.operation == 'manual-release')) || inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - name: Verify Apple processing and set beta testing notes
         env:
           APP_ID: ${{ needs.prepare.outputs.app }}
+          INVITE_TESTERS: ${{ inputs.operation == 'invite-testers' }}
+          INVITE_TARGETS: ${{ inputs.operation == 'invite-testers' && secrets.IRL_INVITE_TARGETS || '' }}
           PREPARE_GROUP: ${{ inputs.operation == 'internal-group' }}
           INSPECT_ONLY: ${{ inputs.operation == 'inspect-existing' }}
-          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group') && inputs.existing_build || needs.prepare.outputs.number }}
+          BUILD_NUMBER: ${{ (inputs.operation == 'verify-existing' || inputs.operation == 'inspect-existing' || inputs.operation == 'internal-group' || inputs.operation == 'invite-testers') && inputs.existing_build || needs.prepare.outputs.number }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
@@ -421,6 +423,64 @@ jobs:
           const link='https://appstoreconnect.apple.com/apps/'+e.APP_ID+'/testflight/ios/'+valid.id;
           appendFileSync(e.GITHUB_STEP_SUMMARY,'Verified [IRL 0.1.0 ('+e.BUILD_NUMBER+')]('+link+') in TestFlight.\n');
           console.log('Verified IRL TestFlight build '+e.BUILD_NUMBER+': '+link);
+          if (e.INVITE_TESTERS==='true') {
+            const targets=JSON.parse(e.INVITE_TARGETS||'null');
+            if (!Array.isArray(targets) || !targets.length || targets.length>10) throw Error('Missing private tester request.');
+            const norm = x => typeof x==='string' ? x.trim().toLowerCase() : '';
+            const all = async(path, query={}) => {
+              let cursor; const rows=[], seen=new Set();
+              do {
+                const page=await api(path, {...query,limit:'200',...(cursor?{cursor}:{})});
+                rows.push(...page.data);
+                const next=page.links?.next;
+                cursor=next ? new URL(next).searchParams.get('cursor') : null;
+                if (next && (!cursor || seen.has(cursor))) throw Error('Incomplete Apple directory pagination.');
+                seen.add(cursor);
+              } while(cursor);
+              return rows;
+            };
+            const groups=await all('apps/'+e.APP_ID+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup'});
+            const group=groups.find(g=>g.attributes.isInternalGroup && g.attributes.name==='IRL Internal');
+            if (!group) throw Error('Verified IRL internal group unavailable.');
+            const base='betaGroups/'+group.id;
+            if (!(await all(base+'/builds',{'fields[builds]':'version'})).some(b=>b.id===valid.id)) throw Error('Build unavailable to the internal group.');
+            const members=()=>all(base+'/betaTesters',{'fields[betaTesters]':'email,state'});
+            const users=await all('users',{'fields[users]':'username,firstName'});
+            const emailOf=t=>norm(t.attributes.email);
+            for (const [i,target] of targets.entries()) {
+              const label='Recipient '+(i+1)+': ';
+              const email=norm(target.email), name=norm(target.firstName);
+              if ((!email && !name)||(email && name)) throw Error('Provide one selector per tester.');
+              const selectors=email ? {'filter[email]':email} : {'filter[firstName]':name};
+              const testers=(await all('betaTesters', {...selectors,'fields[betaTesters]':'email,firstName,state'}))
+                .filter(t=>email ? emailOf(t)===email : norm(t.attributes.firstName)===name);
+              const foundUsers=users.filter(u=>email ? norm(u.attributes.username)===email : norm(u.attributes.firstName)===name);
+              const emails=new Set([...foundUsers.map(u=>norm(u.attributes.username)),...testers.map(emailOf)].filter(Boolean));
+              if (!email && (emails.size!==1 || testers.some(t=>!emailOf(t)))) {
+                console.log(label+(emails.size>1 || testers.some(t=>!emailOf(t)) ? 'multiple or unidentified matches; exact email required.' : 'no existing tester by that name; exact email required.'));
+                continue;
+              }
+              const address=email || [...emails][0];
+              const existing=(await members()).find(t=>emailOf(t)===address);
+              if (existing) { console.log(label+'already in IRL Internal.'); continue; }
+              const tester=testers.find(t=>emailOf(t)===address);
+              try {
+                if (tester) await api(base+'/relationships/betaTesters',{},'POST',[{type:'betaTesters',id:tester.id}]);
+                else await api('betaTesters',{},'POST',{type:'betaTesters',attributes:{email:address},
+                  relationships:{betaGroups:{data:[{type:'betaGroups',id:group.id}]}}});
+              } catch(err) {
+                if (!(await members()).some(t=>emailOf(t)===address)) {
+                  console.log(label+'internal enrollment unavailable. Team account matched: '+String(foundUsers.length>0)+'. '+err.message.replace(/for .+$/,''));
+                  continue;
+                }
+              }
+              const saved=(await members()).find(t=>emailOf(t)===address);
+              if (!saved) throw Error(label+'Apple has not confirmed membership.');
+              const state=saved.attributes?.state;
+              console.log(label+'verified in IRL Internal'+(typeof state==='string' && /^[A-Z_]+$/.test(state)?' ('+state+')':'')+'.');
+            }
+            process.exit(0);
+          }
           if (e.PREPARE_GROUP==='true') {
             const name='IRL Internal';
             const groups=async()=> (await api('apps/'+e.APP_ID+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup',limit:'200'})).data;
