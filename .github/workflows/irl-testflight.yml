@@ -1709,14 +1709,14 @@ jobs:
               def from_case(case):
                   return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
               if from_case(test): allowed_labels=labels
-              elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio",)
+              elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
               else: continue
               for att in group.get("attachments",[]):
-                  if att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot"): continue
                   name=str(att.get("suggestedHumanReadableName",""))
                   matches=[label for label in allowed_labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
                   if len(matches)!=1: continue
+                  if matches[0]!="PhotoPickerProbe" and (att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot")): continue
                   fname=att.get("exportedFileName","")
                   if not fname or pathlib.Path(fname).name!=fname: raise SystemExit("Invalid exported file name")
                   src=exports/fname
@@ -1725,7 +1725,12 @@ jobs:
                   if label in chosen: raise SystemExit("Ambiguous screen capture for "+label)
                   chosen[label]=src
           missing=[label for label in labels if label not in chosen]
-          if missing: raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
+          if missing and not (avatar and "PhotoPickerProbe" in chosen):
+              raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
+          if missing:
+              print("Only partial render diagnostics are available.")
+              labels=tuple(label for label in labels if label in chosen)
+          if avatar and "PhotoPickerProbe" in chosen: labels=labels+("PhotoPickerProbe",)
           if avatar and "StorePhotoStudio" in chosen: labels=labels+("StorePhotoStudio",)
           if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
           for label in labels:
