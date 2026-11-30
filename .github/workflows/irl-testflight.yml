@@ -2176,6 +2176,7 @@ jobs:
               elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
               elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable",)
               elif avatar and from_case("CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending"): allowed_labels=("TurntablePreview",)
+              elif avatar and from_case("PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit"): allowed_labels=("FigureTank",)
               elif avatar and from_case("PhotoAvatarRenderTests/testCollectorGrowthAtTheSameAngleForBothForms"): allowed_labels=("FigureGrowthProgression",)
               elif avatar and from_case("PhotoAvatarRenderTests/testSecondFictionalPortraitAndSideProfileUseTheirOwnImageEvidence"): allowed_labels=("AvatarSecondPortrait","AvatarSecondPaint","SecondPortraitOrbit")
               elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
@@ -2222,7 +2223,7 @@ jobs:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank")
               labels+=tuple(label for label in extras if label in chosen)
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if training and "TrainingStrengthInspection" in chosen: labels=labels+("TrainingStrengthInspection",)
