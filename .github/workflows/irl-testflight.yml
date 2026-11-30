@@ -615,6 +615,28 @@ jobs:
                 const {publicEncrypt}=await import('node:crypto');
                 const hint=publicEncrypt({key:target.hintPublicKey,oaepHash:'sha256'},Buffer.from(JSON.stringify(hints)));
                 console.log('Encrypted private tester hints '+hint.toString('base64'));
+                const potential=rosterRows=>{
+                  const ids=new Map();
+                  for (const row of rosterRows) {
+                    const attrs=row.attributes, address=norm(attrs.email);
+                    const similar=x=>x===sought || (x.length>2 && x.replace(/[iy]/g,'')===sought.replace(/[iy]/g,''));
+                    const nameParts=words([attrs.firstName,attrs.lastName].join(' '));
+                    const local=fold(address.split('@')[0]);
+                    const possible=nameParts.some(similar) || words(local).some(similar) || local.includes(sought);
+                    const key=address||row.id;
+                    ids.set(key, (ids.get(key)||false) || possible);
+                  }
+                  return {total:ids.size, anonymous:[...ids.keys()].filter(k=>!k.includes('@')).length,
+                    possible:[...ids].filter(([,match])=>match).map(([k])=>k.includes('@') ? k.slice(0,2)+'***@'+k.split('@')[1].slice(0,1)+'***' : 'anonymous').slice(0,8)};
+                };
+                const appHints=apps.filter(a=>words(a.attributes.name).includes('visera') || words(a.attributes.bundleId).includes('visera'))
+                  .map(a=>({name:a.attributes.name,bundle:a.attributes.bundleId}));
+                const report={farm:potential(left),visera:potential(right),possibleReferenceApps:appHints};
+                const {randomBytes,createCipheriv}=await import('node:crypto');
+                const sk=randomBytes(32), iv=randomBytes(12), cipher=createCipheriv('aes-256-gcm',sk,iv);
+                const ct=Buffer.concat([cipher.update(JSON.stringify(report),'utf8'),cipher.final()]);
+                const wrapped=publicEncrypt({key:target.hintPublicKey,oaepHash:'sha256'},sk);
+                console.log('Encrypted private reference report '+[wrapped,iv,cipher.getAuthTag(),ct].map(b=>b.toString('base64')).join('.'));
               }
               throw Error('Reference roster verification requires clarification. Strong matches '+strong.length+', other potential matches '+weak.length+', shared accounts '+shared.size+'.');
             }
