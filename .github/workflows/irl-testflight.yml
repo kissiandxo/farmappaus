@@ -1577,7 +1577,12 @@ jobs:
               }
           }
           SWIFT
-          xcrun swiftc -parse-as-library Core/AvatarPhotoSamples.swift App/AvatarPhotoAnalysis.swift App/PortraitRaster.swift "$RUNNER_TEMP/irl-probe/Probe.swift" -o "$RUNNER_TEMP/irl-probe/probe"
+          python3 - "$RUNNER_TEMP/irl-probe" <<'PYSWIFT'
+          import pathlib, subprocess, sys
+          work=pathlib.Path(sys.argv[1])
+          core=sorted(str(p) for p in pathlib.Path("Core").rglob("*.swift"))
+          subprocess.run(["xcrun","swiftc","-parse-as-library",*core,"App/AvatarPhotoAnalysis.swift","App/PortraitRaster.swift",str(work/"Probe.swift"),"-o",str(work/"probe")],check=True)
+          PYSWIFT
           "$RUNNER_TEMP/irl-probe/probe"
   
   simulator:
@@ -1684,6 +1689,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
           elif [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
             selection+=(-only-testing:ProjectIRLTests/WorkoutLiveActivityTests -only-testing:ProjectIRLUITests/WorkoutLiveRouteJourneyTests)
+            if [[ -f UITests/MealCopyJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/MealCopyJourneyTests)
+              export IRL_MEAL_COPY_TESTS=1
+            fi
             if [[ -f UITests/CalendarJourneyTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLUITests/CalendarJourneyTests)
               export IRL_CALENDAR_TESTS=1
@@ -1775,6 +1784,7 @@ jobs:
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="training-test":
               expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
+              if os.environ.get("IRL_MEAL_COPY_TESTS")=="1": expected.add("MealCopyJourneyTests")
               if os.environ.get("IRL_CALENDAR_TESTS")=="1": expected.add("CalendarJourneyTests")
               if os.environ.get("IRL_ROUTINE_TESTS")=="1": expected.add("RoutineJourneyTests")
               if os.environ.get("IRL_CONVENIENCE_TESTS")=="1": expected.add("TrainingConvenienceJourneyTests")
@@ -1839,6 +1849,7 @@ jobs:
               if training:
                   if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
                   elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
+                  elif from_case("MealCopyJourneyTests/testChoosePastMealAndReviewHalfPortionBeforeLogging"): allowed_labels=("RepeatMealPortion",)
                   else: continue
               elif audit:
                   if from_case("ExperienceAuditTests/testFiveDestinationsAtStandardSize"): allowed_labels=audit_standard
@@ -1887,6 +1898,7 @@ jobs:
           if avatar:
               extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait")
               labels+=tuple(label for label in extras if label in chosen)
+          if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
           if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
           for label in labels:
