@@ -1971,6 +1971,12 @@ jobs:
           echo "$rc" >"$early/exit-status"
           if [[ "$rc" != 0 ]]; then grep -E ':[0-9]+:[0-9]+: error:' "$early/native.log" | cut -c1-400 | head -8 || true; fi
           exit "$rc"
+      - name: Confirm all four early visual tests passed
+        if: inputs.operation == 'experience-audit' && steps.early_audit.outcome == 'success'
+        run: echo "The early visual XCTest invocation passed."
+      - name: Record an early visual test failure
+        if: ${{ !cancelled() && inputs.operation == 'experience-audit' && steps.early_audit.outcome == 'failure' }}
+        run: echo "The early visual XCTest invocation failed; retained screens are evidence only."
       - name: Encrypt the early five-tab audit screenshots
         id: early_capture
         if: ${{ !cancelled() && inputs.operation == 'experience-audit' }}
