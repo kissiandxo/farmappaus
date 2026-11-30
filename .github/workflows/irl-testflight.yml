@@ -8,7 +8,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -46,7 +46,7 @@ env:
     -----END PUBLIC KEY-----
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'store-test' || (inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard')) && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -137,7 +137,29 @@ jobs:
             const ver=(await all('apps/'+app+'/appStoreVersions',{'filter[platform]':'IOS','filter[versionString]':version,'fields[appStoreVersions]':'versionString,platform'}))
               .filter(v=>v.attributes.versionString===version && v.attributes.platform==='IOS');
             if(ver.length!==1) throw Error('The exact iOS marketing version is unavailable.');
-            const selection=async()=>(await api('appStoreVersions/'+ver[0].id+'/build',{'fields[builds]':'version,expired,expirationDate,processingState'})).data;
+            const groupFields={'fields[betaGroups]':'name,isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds'};
+            async function selection() {
+              // Avatar betas can ship independently of the retail draft. Private, build-specific
+              // invitation groups are created only after an authorized beta distribution request.
+              const eligible=(await all('apps/'+app+'/betaGroups',groupFields)).flatMap(group=>{
+                const a=group.attributes,match=/^IRL 1\.0 Build ([1-9][0-9]{0,3}) Invitations$/.exec(a.name);
+                return match && Number(match[1])>=5 && a.isInternalGroup===false && !a.publicLinkEnabled && !a.hasAccessToAllBuilds
+                  ? [{id:group.id,number:Number(match[1])}] : [];
+              }).sort((a,b)=>b.number-a.number);
+              if (!eligible.length) return (await api('appStoreVersions/'+ver[0].id+'/build',{'fields[builds]':'version,expired,expirationDate,processingState'})).data;
+              const target=eligible[0];
+              if (eligible[1]?.number===target.number) throw Error('Ambiguous build-specific beta group.');
+              const linked=await all('betaGroups/'+target.id+'/builds',{'fields[builds]':'version'});
+              if(linked.length!==1 || linked[0].attributes.version!==String(target.number)) return null;
+              const record=await api('builds/'+linked[0].id,{include:'app,preReleaseVersion',
+                'fields[builds]':'app,preReleaseVersion,version,expired,expirationDate,processingState',
+                'fields[apps]':'bundleId','fields[preReleaseVersions]':'version,platform'});
+              const build=record.data,train=build.relationships?.preReleaseVersion?.data;
+              if(build.id!==linked[0].id || build.relationships?.app?.data?.id!==app || build.attributes.version!==String(target.number) ||
+                 !record.included?.some(r=>r.type==='preReleaseVersions' && r.id===train?.id && r.attributes.version===version && r.attributes.platform==='IOS'))
+                throw Error('Unable to verify the group build and its TestFlight train.');
+              return build;
+            }
             const item=await selection();
             if(!item) return out('wait','No build is currently selected.');
             const number=item.attributes.version,id=item.id;
@@ -148,7 +170,7 @@ jobs:
             const detail=async()=>(await api('builds/'+id+'/buildBetaDetail')).data.attributes;
             const status=await detail();
             log('Selected Train4XP iOS 1.0 ('+number+'). External state '+status.externalBuildState+'. Automatic notification '+status.autoNotifyEnabled+'.');
-            const groups=await all('apps/'+app+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup,publicLinkEnabled,hasAccessToAllBuilds'});
+            const groups=await all('apps/'+app+'/betaGroups',groupFields);
             const g=groups.filter(g=>g.attributes.name==='IRL '+version+' Build '+number+' Invitations' &&
               g.attributes.isInternalGroup===false && !g.attributes.publicLinkEnabled && !g.attributes.hasAccessToAllBuilds);
             if(g.length!==1) return out('wait','The selected build has no uniquely verified private external group yet.');
@@ -751,7 +773,9 @@ jobs:
               process.exit(0);
             } catch(err) { console.log('Review submission stopped. '+err.message); process.exit(1); }
           }
-          const advancedTestNotes='Log a working set and finish the workout to bank 5 XP. Beat a previous strength record to earn a 20 XP bonus. Check the itemized workout receipt. If a set has inconsistent numbers, try the correction prompt. Rotate your character and compare earned appearances. Under Training, open Lift leaderboards to preview a private submission. Under Analytics, open Macros to review a food photo and portion. Tracking reminders are optional.';
+          const advancedTestNotes=Number(e.BUILD_NUMBER)>=5
+            ? 'Create a photo avatar from the character muscle map. Choose a face photo and a physique photo, review the likeness and shape, then save. Rotate to view the side and back. Select different muscle groups to check the outlines and highlights. Reopen the app to check persistence, then remove the avatar. Processing takes place on the iPhone.'
+            : 'Log a working set and finish the workout to bank 5 XP. Beat a previous strength record to earn a 20 XP bonus. Check the itemized workout receipt. If a set has inconsistent numbers, try the correction prompt. Rotate your character and compare earned appearances. Under Training, open Lift leaderboards to preview a private submission. Under Analytics, open Macros to review a food photo and portion. Tracking reminders are optional.';
           if (e.INVITE_TESTERS==='true') {
             const targets=JSON.parse(e.INVITE_TARGETS||'null');
             if (!Array.isArray(targets) || !targets.length || targets.length>10) throw Error('Missing private tester request.');
@@ -1441,12 +1465,12 @@ jobs:
 
   simulator:
     needs: prepare
-    if: inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ inputs.operation == 'store-dashboard' && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 38
     permissions: {}
     env:
@@ -1480,24 +1504,40 @@ jobs:
               if version < (17,) or (os.environ["IRL_QA_LANE"]=="storekit262" and version[:2]!=(26,2)): continue
               for d in devices:
                   if d.get("isAvailable") and d["name"].startswith("iPhone"):
-                      choices.append((version,d["name"] in {"iPhone 17 Pro","iPhone 16 Pro","iPhone 17"},d["state"]=="Booted",d["name"],d["udid"]))
+                      choices.append((version,d["name"] in {"iPhone 17 Pro","iPhone 16 Pro","iPhone 17"},d["state"]=="Booted",d["name"],d["udid"],d.get("deviceTypeIdentifier",""),key))
           if not choices: raise SystemExit("No available iOS 17+ iPhone simulator")
-          version,_,_,model,udid=max(choices)
+          version,_,_,model,udid,deviceType,runtime=max(choices)
+          if os.environ["IRL_TEST_MODE"]=="avatar-test":
+              if not deviceType: raise SystemExit("Missing simulator device type")
+              udid=subprocess.check_output(["xcrun","simctl","create","Train4XP Photo QA",deviceType,runtime],text=True).strip()
+              if not re.fullmatch(r"[0-9a-fA-F-]{36}",udid): raise SystemExit("Unable to create a dedicated simulator")
           print(model+" on iOS "+'.'.join(map(str,version)),file=sys.stderr)
           print(udid)
           PY
           )"
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
+            trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
+          fi
           xcodebuild -version
           xcrun simctl bootstatus "$device" -b > "$work/boot.log" 2>&1
           xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 >/dev/null 2>&1 || true
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
+            touch -t 201206110930 NativeTests/AvatarReferenceFace.jpg
+            touch -t 201409180930 NativeTests/AvatarReferenceBody.jpg
+            xcrun simctl addmedia "$device" NativeTests/AvatarReferenceFace.jpg
+            xcrun simctl addmedia "$device" NativeTests/AvatarReferenceBody.jpg
+          fi
           domain=0
-          if [[ "$IRL_QA_LANE" == current && "$IRL_TEST_MODE" == simulator ]]; then
+          if [[ "$IRL_QA_LANE" == current && ( "$IRL_TEST_MODE" == simulator || "$IRL_TEST_MODE" == 'avatar-test' ) ]]; then
             swift test > "$work/domain.log" 2>&1 || domain=$?
           fi
           echo "iPhone simulator booted. Starting native suites."
           selection=()
           if [[ "$IRL_QA_LANE" == storekit262 ]]; then
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
+          elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
+            selection+=(-only-testing:ProjectIRLTests/PhotoAvatarRenderTests -only-testing:ProjectIRLTests/CharacterSceneTests -only-testing:ProjectIRLTests/PhotoAvatarVaultTests -only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests)
+            selection+=(-only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests)
           elif [[ "$IRL_TEST_MODE" == 'store-test' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/StoreFeatureJourneyTests -only-testing:ProjectIRLUITests/ReminderNavigationTests -only-testing:ProjectIRLUITests/WorkoutXPJourneyTests)
             selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests -only-testing:ProjectIRLTests/TrackingNotificationTests -only-testing:ProjectIRLTests/CharacterSceneTests)
@@ -1514,7 +1554,7 @@ jobs:
             selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
           configuration=Debug
-          if [[ "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
@@ -1572,12 +1612,15 @@ jobs:
           w=pathlib.Path(sys.argv[1]); exports=w/"attachments"; screens=w/"screens"
           store=os.environ["CAPTURE_OPERATION"]=="store-test"
           labels=("StoreCharacter","StoreFemale","StoreMale","StoreTraining","StoreMacros") if store else ("Character","Training","Missions","Analytics","Profile")
+          avatar=os.environ["CAPTURE_OPERATION"]=="avatar-test"
+          if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
           groups=json.loads((exports/"manifest.json").read_text())
           if not isinstance(groups,list): raise SystemExit("Unsupported attachment manifest format")
           chosen={}
           for group in groups:
               ids=[str(group.get(k,"")) for k in ("testIdentifier","testIdentifierURL")]
               test="StoreFeatureJourneyTests/testCaptureReleaseFeatures" if store else "CharacterJourneyTests/testOptionalHealthAndFiveDestinations"
+              if avatar: test="PhotoAvatarRenderTests/testRenderCharacterTurntable"
               if not any(re.search(r"(?:^|/)"+test+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids): continue
               for att in group.get("attachments",[]):
                   if att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot"): continue
