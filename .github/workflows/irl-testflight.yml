@@ -1865,7 +1865,7 @@ jobs:
               elif journal and from_case("ProgressPhotoJourneyTests/testReviewDateCompareCancelDeleteAndErasePrivateProgressCopies"): allowed_labels=("ProgressPhotoComparison",)
               elif journal and from_case("CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"): allowed_labels=("WatchCardioDistanceReview",)
               elif journal and from_case("CaffeineScanJourneyTests/testScannedDensitySurvivesBasisChangeAndRepeatedPortion"): allowed_labels=("CaffeinePhotoReview",)
-              elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview","MealRegionReview")
+              elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview","MealRegionReview","ReviewedMealMacros")
               elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
               else: continue
               for att in group.get("attachments",[]):
@@ -1918,7 +1918,7 @@ jobs:
           if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
           if journal and "WatchCardioDistanceReview" in chosen: labels=labels+("WatchCardioDistanceReview",)
           if journal and "CaffeinePhotoReview" in chosen: labels=labels+("CaffeinePhotoReview",)
-          if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
+          if journal: labels+=tuple(label for label in ("MealPhotoReview","ReviewedMealMacros") if label in chosen)
           if journal and "MealRegionReview" in chosen: labels=labels+("MealRegionReview",)
           if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
           if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
