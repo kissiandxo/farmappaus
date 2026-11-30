@@ -1469,12 +1469,14 @@ jobs:
           mkdir -m 700 "$work"
           cd "$RUNNER_TEMP/irl-source"
           device="$(python3 - <<'PY'
-          import json, os, subprocess, sys
+          import json, os, re, subprocess, sys
           inventory=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","--json"]))
           choices=[]
           for key, devices in inventory["devices"].items():
               if ".iOS-" not in key: continue
-              version=tuple(map(int,key.split(".iOS-")[-1].split("-")))
+              sdk=re.match(r"^(\d+(?:-\d+){0,3})(?:-|$)",key.split(".iOS-")[-1])
+              if not sdk: continue
+              version=tuple(map(int,sdk.group(1).split("-")))
               if version < (17,) or (os.environ["IRL_QA_LANE"]=="storekit262" and version[:2]!=(26,2)): continue
               for d in devices:
                   if d.get("isAvailable") and d["name"].startswith("iPhone"):
