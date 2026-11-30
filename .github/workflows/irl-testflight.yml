@@ -1630,16 +1630,20 @@ jobs:
                       choices.append((version,d["name"] in {"iPhone 17 Pro","iPhone 16 Pro","iPhone 17"},d["state"]=="Booted",d["name"],d["udid"],d.get("deviceTypeIdentifier",""),key))
           if not choices: raise SystemExit("No available iOS 17+ iPhone simulator")
           version,_,_,model,udid,deviceType,runtime=max(choices)
-          if os.environ["IRL_TEST_MODE"]=="avatar-test":
+          if os.environ["IRL_TEST_MODE"] in {"avatar-test","experience-audit"}:
               if not deviceType: raise SystemExit("Missing simulator device type")
-              udid=subprocess.check_output(["xcrun","simctl","create","Train4XP Photo QA",deviceType,runtime],text=True).strip()
+              name="Train4XP Photo QA" if os.environ["IRL_TEST_MODE"]=="avatar-test" else "Train4XP Accessibility QA"
+              udid=subprocess.check_output(["xcrun","simctl","create",name,deviceType,runtime],text=True).strip()
               if not re.fullmatch(r"[0-9a-fA-F-]{36}",udid): raise SystemExit("Unable to create a dedicated simulator")
           print(model+" on iOS "+'.'.join(map(str,version)),file=sys.stderr)
           print(udid)
           PY
           )"
-          if [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' ]]; then
             trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
+          fi
+          if [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
+            export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1
           fi
           xcodebuild -version
           xcrun simctl bootstatus "$device" -b > "$work/boot.log" 2>&1
@@ -1787,7 +1791,7 @@ jobs:
           [[ "$domain" == 0 && "$native" == 0 ]]
       - name: Select and encrypt the five principal screen captures
         id: capture
-        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'training-test' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && steps.native.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && steps.native.outcome != 'skipped' }}
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
@@ -1807,10 +1811,12 @@ jobs:
           store=os.environ["CAPTURE_OPERATION"]=="store-test"
           journal=os.environ["CAPTURE_OPERATION"]=="journal-test"
           audit=os.environ["CAPTURE_OPERATION"]=="experience-audit"
+          training=os.environ["CAPTURE_OPERATION"]=="training-test"
           tabs=("Character","Training","Missions","Analytics","Profile")
           audit_standard=tuple("AuditStandard"+tab for tab in tabs); audit_large=tuple("AuditLarge"+tab for tab in tabs)
           labels=("StoreCharacter","StoreFemale","StoreMale","StoreTraining","StoreMacros") if store else ("Character","Training","Missions","Analytics","Profile")
           avatar=os.environ["CAPTURE_OPERATION"] in {"avatar-test","avatar-core"}
+          if training: labels=("TrainingPreviousSet","TrainingPlateCalculator")
           if audit: labels=audit_standard+audit_large
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
@@ -1825,7 +1831,11 @@ jobs:
               if journal: test="EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"
               def from_case(case):
                   return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
-              if audit:
+              if training:
+                  if from_case("TrainingConvenienceJourneyTests/testLoadAPreviousSetAndReviewARepeatWithoutDoubleCounting"): allowed_labels=("TrainingPreviousSet",)
+                  elif from_case("TrainingConvenienceJourneyTests/testApplyAnAchievableLoadFromConfiguredEquipmentToTheActiveSet"): allowed_labels=("TrainingPlateCalculator",)
+                  else: continue
+              elif audit:
                   if from_case("ExperienceAuditTests/testFiveDestinationsAtStandardSize"): allowed_labels=audit_standard
                   elif from_case("ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize"): allowed_labels=audit_large
                   else: continue
@@ -1864,7 +1874,7 @@ jobs:
                   if label in chosen: raise SystemExit("Ambiguous screen capture for "+label)
                   chosen[label]=src
           missing=[label for label in labels if label not in chosen]
-          if missing and not (avatar and "PhotoPickerProbe" in chosen or audit and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
+          if missing and not (avatar and "PhotoPickerProbe" in chosen or (audit or training) and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
               raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
           if missing:
               print("Only partial render diagnostics are available.")
