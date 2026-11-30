@@ -111,8 +111,8 @@ jobs:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 2473767e6a21b113396215d4c330652a77e91d52
-      IRL_TREE: 67a1bf1135308793aad1007eb27e9419b2f37463
+      IRL_COMMIT: dab8ecc2461e864d4ec8462c2912f6f30208fa58
+      IRL_TREE: d814957ebae166f107b6a980536629a3a1ed96bd
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -314,11 +314,63 @@ jobs:
             for (let attempt=1; attempt<=3; attempt++) {
               const res = await fetch(url,{method,redirect:'error',headers:{
                 Authorization:'Bearer '+token,'Content-Type':'application/json'},body:data?JSON.stringify({data}):undefined});
-              if (res.ok) return await res.json();
+              if (res.ok) return res.status===204 ? {} : await res.json();
               if (attempt<3 && method==='GET' && (res.status===429 || res.status>=500)) { await delay(5000*attempt); continue; }
               throw Error('Apple returned HTTP '+res.status+' for '+path);
             }
           }
+          async function inspectBuildUploads(get, appID, version, build, {deliveryID, startedAt} = {}) {
+            const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+            if (!/^\d+$/.test(appID) || (deliveryID && !uuid.test(deliveryID))) throw Error('Invalid IRL upload lookup identity.');
+            const from = startedAt ? Date.parse(startedAt) : undefined;
+            if (startedAt && !Number.isFinite(from)) throw Error('Invalid IRL upload lookup start time.');
+            const states = new Set(['AWAITING_UPLOAD', 'PROCESSING', 'COMPLETE', 'FAILED']);
+            const query = {'filter[platform]':'IOS', 'filter[cfBundleVersion]':String(build),
+              'filter[cfBundleShortVersionString]':version, limit:'200',
+              'fields[buildUploads]':'platform,cfBundleVersion,cfBundleShortVersionString,createdDate,uploadedDate,state'};
+            const path = 'apps/'+encodeURIComponent(appID)+'/buildUploads';
+            const rows = [], seen = new Set();
+            let cursor;
+            do {
+              const page = await get(path, cursor ? {...query,cursor} : query);
+              for (const record of page.data) {
+                const a = record.attributes;
+                if (record.type !== 'buildUploads' || !uuid.test(record.id) || a.platform !== 'IOS' ||
+                    a.cfBundleVersion !== String(build) || a.cfBundleShortVersionString !== version) continue;
+                const state = states.has(a.state?.state) ? a.state.state : 'UNKNOWN';
+                rows.push({id:record.id, state, created:Date.parse(a.createdDate), errors:a.state?.errors||[]});
+              }
+              cursor = page.links?.next ? new URL(page.links.next).searchParams.get('cursor') : null;
+              if (page.links?.next && (!cursor || seen.has(cursor))) throw Error('Unexpected build-upload pagination.');
+              seen.add(cursor);
+            } while (cursor);
+            const selected = deliveryID ? rows.filter(r=>r.id.toLowerCase()===deliveryID.toLowerCase()) :
+              from !== undefined ? rows.filter(r=>r.created>=from) : rows;
+            function safeDetail(text) {
+              let s = typeof text === 'string' ? text : '';
+              for (const secret of [process.env.ASC_KEY_ID, process.env.ASC_ISSUER_ID, process.env.IRL_TEAM_ID, String(appID)]) {
+                if (secret) s=s.split(secret).join('[redacted]');
+              }
+              return s.replace(/-----BEGIN [^-]+-----[\s\S]*?(?:-----END [^-]+-----|$)/gi,'[credential]')
+                .replace(/\b(?:[a-z]+:\/\/|www\.)[^\s"'<>]+/gi,'[URL]').replace(/[\w.%+-]+@[\w.-]+/g,'[account]')
+                .replace(/\b(?:bearer|basic)\s+[\w.+/=~-]+/gi,'[credential]')
+                .replace(/\b(?:password|token|secret|authorization|cookie|api[_ -]?key)\b["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,'[credential]')
+                .replace(/(["'])(?:~?\/|[A-Z]:[\\/]).*?\1/gi,'[path]').replace(/(?:^|\s)(?:~?\/|[A-Z]:[\\/])[^\s"'<>]*/gi,' [path]')
+                .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi,'[id]')
+                .replace(/\b[A-Z0-9]{10}\b|[A-Za-z0-9_+/=-]{40,}/g,'[id]').replace(/::[\w -]+::/g,' ')
+                .replace(/[\p{C}<>]/gu,' ').replace(/\s+/g,' ').trim().slice(0,500);
+            }
+            const messages = selected.map(row => {
+              const reasons = row.errors.slice(0,5).map(x=>[safeDetail(x.code),safeDetail(x.description)].filter(Boolean).join(' '));
+              return 'Apple delivery '+row.id+' '+row.state+(reasons.length?' — '+reasons.join(' | '):'');
+            });
+            return {messages,
+              // Without this-attempt provenance a FAILED row can be a previous reuse of the same number.
+              confirmedFailure: Boolean(deliveryID || from !== undefined) && selected.length===1 && selected[0].state==='FAILED',
+              pending: selected.some(r=>r.state==='PROCESSING'||r.state==='AWAITING_UPLOAD'),
+              complete: selected.some(r=>r.state==='COMPLETE')};
+          }
+          const reported = new Set();
           let valid;
           const stop = Date.now()+45*60*1000;
           while (Date.now()<stop) {
@@ -328,6 +380,12 @@ jobs:
             const item = body.data.find(b=>trains.has(b.relationships.preReleaseVersion.data?.id) && b.attributes.version===e.BUILD_NUMBER);
             const state = item?.attributes.processingState;
             console.log('Apple processing: '+(state||'awaiting record'));
+            if (!item) {
+              try {
+                const upload = await inspectBuildUploads(api,e.APP_ID,'0.1.0',e.BUILD_NUMBER);
+                for (const msg of upload.messages) if (!reported.has(msg)) { console.log(msg); reported.add(msg); }
+              } catch { /* The exact builds query remains authoritative. */ }
+            }
             if (state==='VALID') { valid=item; break; }
             if (state==='FAILED' || state==='INVALID') throw Error('Apple rejected the build during processing.');
             await delay(30000);
@@ -342,6 +400,11 @@ jobs:
           if (existing) await api('betaBuildLocalizations/'+existing.id,{},'PATCH',{type:'betaBuildLocalizations',id:existing.id,attributes:{whatsNew:whatToTest}});
           else await api('betaBuildLocalizations',{},'POST',{type:'betaBuildLocalizations',attributes:{locale,whatsNew:whatToTest},relationships:{build:{data:{type:'builds',id:valid.id}}}});
           console.log('Verified build; beta testing notes saved.');
+          try {
+            const detail = await api('builds/'+valid.id+'/buildBetaDetail');
+            const internal=detail.data?.attributes?.internalBuildState;
+            if (typeof internal==='string' && /^[A-Z_]+$/.test(internal)) console.log('Internal testing state: '+internal);
+          } catch { /* Build and notes are already verified. */ }
           JS
 
   simulator:
@@ -356,8 +419,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: 2473767e6a21b113396215d4c330652a77e91d52
-      IRL_TREE: 67a1bf1135308793aad1007eb27e9419b2f37463
+      IRL_COMMIT: dab8ecc2461e864d4ec8462c2912f6f30208fa58
+      IRL_TREE: d814957ebae166f107b6a980536629a3a1ed96bd
     steps:
       - *irl_xcode
       - *irl_verified_source
