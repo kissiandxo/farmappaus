@@ -849,7 +849,9 @@ jobs:
               try { page=await api('appPriceSchedules/'+encodeURIComponent(schedule.id)+'/'+name, {limit:'1'}, 'GET'); }
               catch (err) {
                 if (err.status!==404) throw err;
-                const rel=await api(appRoot+'/appPriceSchedule',{include:name,['limit['+name+']']:'1'});
+                let rel;
+                try {rel=await api(appRoot+'/appPriceSchedule',{include:name,['limit['+name+']']:'1'});}
+                catch(missing) {if(missing.status===404) return false; throw missing;}
                 const entries=rel.data?.relationships?.[name]?.data;
                 if (Array.isArray(entries)) return entries.length>0;
                 if (rel.data?.id===schedule.id && !(rel.included||[]).length) return false;
