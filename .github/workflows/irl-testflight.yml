@@ -560,11 +560,25 @@ jobs:
             const group=groups.find(g=>g.attributes.isInternalGroup && g.attributes.name==='IRL Internal');
             if (!group) throw Error('Verified IRL internal group unavailable.');
             const base='betaGroups/'+group.id;
-            if (!(await all(base+'/builds',{'fields[builds]':'version'})).some(b=>b.id===valid.id)) throw Error('Build unavailable to the internal group.');
+            const hasBuild=async()=>(await all(base+'/builds',{'fields[builds]':'version'})).some(b=>b.id===valid.id);
             const members=()=>all(base+'/betaTesters',{'fields[betaTesters]':'email,state'});
             const userFields={'fields[users]':'username,firstName,roles,allAppsVisible'};
             const users=await all('users',userFields);
             const emailOf=t=>norm(t.attributes.email);
+            if (!await hasBuild()) {
+              if (e.IRL_MARKETING_VERSION!=='1.0') throw Error('Unexpected unassigned beta train.');
+              const allowed=new Set(targets.filter(t=>t.email).map(t=>norm(t.email)));
+              for (const t of targets.filter(t=>t.firstName)) {
+                const matched=new Set(users.filter(u=>norm(u.attributes.firstName)===norm(t.firstName)).map(u=>norm(u.attributes.username)));
+                const beta=await all('betaTesters',{'filter[firstName]':t.firstName,'fields[betaTesters]':'firstName,email'});
+                for(const row of beta.filter(r=>norm(r.attributes.firstName)===norm(t.firstName))) matched.add(emailOf(row));
+                if(matched.size===1 && !matched.has('')) allowed.add([...matched][0]);
+              }
+              if ((await members()).some(t=>!allowed.has(emailOf(t)))) throw Error('Internal group also contains recipients outside this invitation.');
+              await api(base+'/relationships/builds',{},'POST',[{type:'builds',id:valid.id}]);
+              if (!await hasBuild()) throw Error('Internal group lacks the new build.');
+              console.log('Latest verified build available to the requested internal testers.');
+            }
             async function confirmInternal(tester,label) {
               const state=tester.attributes?.state||'UNKNOWN';
               if (e.REFRESH_INVITATION==='true' || !['INVITED','ACCEPTED','INSTALLED'].includes(state)) {
