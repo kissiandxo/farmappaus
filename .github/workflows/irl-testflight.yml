@@ -1721,6 +1721,16 @@ jobs:
               else: continue
               for att in group.get("attachments",[]):
                   name=str(att.get("suggestedHumanReadableName",""))
+                  if avatar:
+                      marker="AvatarFitSource" if from_case("PhotoAvatarRenderTests/testRenderCharacterTurntable") else "StoreStudioFitSource"
+                      if re.fullmatch(marker+r"(?:[_. -].*)?",name):
+                          fname=att.get("exportedFileName","")
+                          src=exports/fname
+                          if fname and pathlib.Path(fname).name==fname and not src.is_symlink() and src.is_file() and src.stat().st_size<=2048:
+                              value=src.read_text(errors="ignore")
+                              mode="photo-derived" if value.startswith("Photo-derived silhouette") else "explicitly adjusted" if value.startswith("Explicit manual silhouette") else "unknown"
+                              print("Synthetic avatar fit source:",marker,mode)
+                          continue
                   matches=[label for label in allowed_labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
                   if len(matches)!=1: continue
                   if matches[0]!="PhotoPickerProbe" and (att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot")): continue
