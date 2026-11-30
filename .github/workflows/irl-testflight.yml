@@ -8,7 +8,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -46,7 +46,7 @@ env:
     -----END PUBLIC KEY-----
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -1581,12 +1581,12 @@ jobs:
   
   simulator:
     needs: prepare
-    if: inputs.operation == 'journal-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 38
     permissions: {}
     env:
@@ -1671,6 +1671,8 @@ jobs:
           selection=()
           if [[ "$IRL_QA_LANE" == storekit262 ]]; then
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
+          elif [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/ExperienceAuditTests)
           elif [[ "$IRL_TEST_MODE" == 'journal-test' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
@@ -1703,7 +1705,7 @@ jobs:
             selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
           configuration=Debug
-          if [[ "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
+          if [[ "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
@@ -1746,6 +1748,7 @@ jobs:
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
+          if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if os.environ.get("IRL_INCLUDE_ENERGY")=="1":
               expected={"EnergyDrinkJourneyTests","EnergyDrinkPersistenceTests"}
               missing=expected-suites
@@ -1766,6 +1769,7 @@ jobs:
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
           CAPTURE_OPERATION: ${{ inputs.operation }}
+          NATIVE_OUTCOME: ${{ steps.native.outcome }}
         run: |
           set -eu
           umask 077
@@ -1779,8 +1783,12 @@ jobs:
           w=pathlib.Path(sys.argv[1]); exports=w/"attachments"; screens=w/"screens"
           store=os.environ["CAPTURE_OPERATION"]=="store-test"
           journal=os.environ["CAPTURE_OPERATION"]=="journal-test"
+          audit=os.environ["CAPTURE_OPERATION"]=="experience-audit"
+          tabs=("Character","Training","Missions","Analytics","Profile")
+          audit_standard=tuple("AuditStandard"+tab for tab in tabs); audit_large=tuple("AuditLarge"+tab for tab in tabs)
           labels=("StoreCharacter","StoreFemale","StoreMale","StoreTraining","StoreMacros") if store else ("Character","Training","Missions","Analytics","Profile")
           avatar=os.environ["CAPTURE_OPERATION"] in {"avatar-test","avatar-core"}
+          if audit: labels=audit_standard+audit_large
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
           figure_labels=("FigureThreeQuarter","FigureFemale","FigureUnselected")
@@ -1794,7 +1802,11 @@ jobs:
               if journal: test="EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"
               def from_case(case):
                   return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
-              if from_case(test): allowed_labels=labels+figure_labels if avatar else labels
+              if audit:
+                  if from_case("ExperienceAuditTests/testFiveDestinationsAtStandardSize"): allowed_labels=audit_standard
+                  elif from_case("ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize"): allowed_labels=audit_large
+                  else: continue
+              elif from_case(test): allowed_labels=labels+figure_labels if avatar else labels
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
               elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
@@ -1829,7 +1841,7 @@ jobs:
                   if label in chosen: raise SystemExit("Ambiguous screen capture for "+label)
                   chosen[label]=src
           missing=[label for label in labels if label not in chosen]
-          if missing and not (avatar and "PhotoPickerProbe" in chosen):
+          if missing and not (avatar and "PhotoPickerProbe" in chosen or audit and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
               raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
           if missing:
               print("Only partial render diagnostics are available.")
@@ -1883,6 +1895,7 @@ jobs:
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
           CAPTURE_OPERATION: ${{ inputs.operation }}
+          NATIVE_OUTCOME: ${{ steps.native.outcome }}
         run: |
           set -eu
           umask 077
