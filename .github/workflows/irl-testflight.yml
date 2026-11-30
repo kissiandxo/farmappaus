@@ -1800,7 +1800,7 @@ jobs:
           first_narrow=tuple("FirstHourNarrow"+tab for tab in tabs)
           if audit: labels=audit_standard+audit_large
           if action: labels=("FirstOptInMealRoute","RestNotificationReturn") if os.environ.get("IRL_ACTION_SCOPE")=="notifications" else first_standard+first_large
-          if action and os.environ.get("IRL_ACTION_SCOPE")=="candidate": labels=("SavedFractionalEffort","WatchCardioDistanceReview","PrivateLiftReviewHistory")
+          if action and os.environ.get("IRL_ACTION_SCOPE")=="candidate": labels=("SavedFractionalEffort","WatchCardioDistanceReview","PrivateLiftReviewHistory","AvatarFront","AvatarPortrait","FigureThreeQuarter","CollectorTurntable","TurntableDecodedFrames")+first_standard
           if compact: labels=first_narrow
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
@@ -1851,7 +1851,10 @@ jobs:
               elif compact and from_case("FirstHourJourneyTests/testFirstHourOnNarrowiPhone"): allowed_labels=first_narrow+("FirstHourNarrowStats",)
               elif audit and from_case("ScrolledRowAccessibilityTests/testContrastWithWorkoutSeasonalAndJournalRowsFullyOnscreen"): allowed_labels=("ScrolledTraining","ScrolledMissions","ScrolledAnalytics")
               elif action and os.environ.get("IRL_ACTION_SCOPE")=="candidate":
-                  if from_case("TrainingConvenienceJourneyTests/testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport"): allowed_labels=("SavedFractionalEffort",)
+                  if from_case("PhotoAvatarRenderTests/testRenderCharacterTurntable"): allowed_labels=("AvatarFront","AvatarPortrait","FigureThreeQuarter")
+                  elif from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable","TurntableDecodedFrames")
+                  elif from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
+                  elif from_case("TrainingConvenienceJourneyTests/testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport"): allowed_labels=("SavedFractionalEffort",)
                   elif from_case("CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"): allowed_labels=("WatchCardioDistanceReview",)
                   elif from_case("LiftReviewHistoryJourneyTests/testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail"): allowed_labels=("PrivateLiftReviewHistory",)
                   else: continue
@@ -2257,6 +2260,10 @@ jobs:
             export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1
             selection+=(
               -only-testing:ProjectIRLTests/CardioWorkoutDistanceNativeTests/testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance
+              -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testInteractiveSpinTurnsTheDisplayedFigureAndStopsOnInterruption
+              -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testRenderCharacterTurntable
+              -only-testing:ProjectIRLTests/CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup
+              -only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtStandardWidth
               -only-testing:ProjectIRLTests/TrainingDraftPersistenceTests/testActualTestFlight7SplitRowsKeepPrivateJournalAndPendingSetAcrossUpgrade
               -only-testing:ProjectIRLTests/HealthForegroundRefreshTests/testOnboardingStepImportAppearsOnTheFirstMissionAndAStaleManualImportCannotReadForTheNextCharacter
               -only-testing:ProjectIRLTests/ProgressPhotoTests/testChangingTheComparedCopyImmediatelyWithholdsThePreviousImageAndItsErrors
@@ -2582,7 +2589,7 @@ jobs:
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
           if sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="candidate":
-              expected_methods={"testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance","testActualTestFlight7SplitRowsKeepPrivateJournalAndPendingSetAcrossUpgrade","testOnboardingStepImportAppearsOnTheFirstMissionAndAStaleManualImportCannotReadForTheNextCharacter","testChangingTheComparedCopyImmediatelyWithholdsThePreviousImageAndItsErrors","testSelectionBorderKeepsDarkAndLightPixelsOnPlateAndFoodColours","testRemovingTheSetThatStartedRestAlsoClearsTheActiveCountdown","testWorkingSetCanBeUncheckedAndCompletedWithoutLosingItsLoadOrDoubleCredit","testWatchRunOpensFromItsDayAndReturnsToTheSameSavedCardioSession","testAnOlderHTTP200CannotRepublishAWithdrawnLiftFromAnotherReader","testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport","testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail","testLargeAnalyticsControlsCanSelectAMetricAndDateWindow","testWaterLevelUpOpensTheNewEditionAndItsActualReceipt","testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos","testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"}
+              expected_methods={"testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance","testInteractiveSpinTurnsTheDisplayedFigureAndStopsOnInterruption","testRenderCharacterTurntable","testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup","testFirstHourAtStandardWidth","testActualTestFlight7SplitRowsKeepPrivateJournalAndPendingSetAcrossUpgrade","testOnboardingStepImportAppearsOnTheFirstMissionAndAStaleManualImportCannotReadForTheNextCharacter","testChangingTheComparedCopyImmediatelyWithholdsThePreviousImageAndItsErrors","testSelectionBorderKeepsDarkAndLightPixelsOnPlateAndFoodColours","testRemovingTheSetThatStartedRestAlsoClearsTheActiveCountdown","testWorkingSetCanBeUncheckedAndCompletedWithoutLosingItsLoadOrDoubleCredit","testWatchRunOpensFromItsDayAndReturnsToTheSameSavedCardioSession","testAnOlderHTTP200CannotRepublishAWithdrawnLiftFromAnotherReader","testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport","testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail","testLargeAnalyticsControlsCanSelectAMetricAndDateWindow","testWaterLevelUpOpensTheNewEditionAndItsActualReceipt","testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos","testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"}
               if expected_methods!=passed_methods or sum(counts.values())!=counts["Passed"] or counts["Passed"]!=len(expected_methods): sys.exit(1)
           elif sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="notifications":
               if counts["Passed"]!=1 or sum(counts.values())!=1 or suites!={"ReminderDeliveryJourneyTests"}: sys.exit(1)
