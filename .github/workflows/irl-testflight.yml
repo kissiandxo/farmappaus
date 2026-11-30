@@ -1934,6 +1934,10 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/CollectorTurntableJourneyTests)
             export IRL_MOVIE_JOURNEY=1
           fi
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' && -f UITests/EditionArchiveJourneyTests.swift ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/EditionArchiveJourneyTests)
+            export IRL_EDITION_ARCHIVE=1
+          fi
           if [[ "$IRL_TEST_MODE" == 'avatar-test' && -f UITests/OnboardingFigureJourneyTests.swift ]]; then
             selection+=(-only-testing:ProjectIRLUITests/OnboardingFigureJourneyTests)
             export IRL_ONBOARDING_FIGURE_TESTS=1
@@ -2003,6 +2007,7 @@ jobs:
               if os.environ.get("IRL_MOVIE_JOURNEY")=="1": expected.add("CollectorTurntableJourneyTests")
               if os.environ.get("IRL_COLLECTOR_POSTER")=="1": expected.add("CollectorPosterTests")
               if os.environ.get("IRL_POSTER_JOURNEY")=="1": expected.add("CollectorPosterJourneyTests")
+              if os.environ.get("IRL_EDITION_ARCHIVE")=="1": expected.add("EditionArchiveJourneyTests")
               if os.environ.get("IRL_ONBOARDING_FIGURE_TESTS")=="1": expected.add("OnboardingFigureJourneyTests")
               if os.environ.get("IRL_HERO_TESTS")=="1": expected.update({"CharacterHeroLayoutTests","CharacterHeroJourneyTests","StoreFeatureJourneyTests"})
               missing=expected-suites
@@ -2145,6 +2150,7 @@ jobs:
                   elif from_case("ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize"): allowed_labels=audit_large
                   else: continue
               elif from_case(test): allowed_labels=labels+figure_labels+("AvatarFacePaint","PortraitOrbit") if avatar else labels
+              elif avatar and from_case("EditionArchiveJourneyTests/testReviewTheReceiptCompareTwoEarnedFiguresAndPrepareEarlierEditionCard"): allowed_labels=("EarnedCollectorEdition",)
               elif avatar and from_case("CharacterHeroJourneyTests/testCollectorCardKeepsTheFullAthleteAndWorkoutActionOnScreen"): allowed_labels=("CollectorDashboard",)
               elif avatar and from_case("CharacterHeroJourneyTests/testAccessibilityTextKeepsTheActualFigureAndTheProfileControlsReachable"): allowed_labels=("CollectorDashboardLargeText",)
               elif avatar and from_case("CollectorTurntableTests/testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup"): allowed_labels=("CollectorTurntable",)
@@ -2194,7 +2200,7 @@ jobs:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition")
               labels+=tuple(label for label in extras if label in chosen)
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if training and "WorkoutSpreadsheetPreview" in chosen: labels=labels+("WorkoutSpreadsheetPreview",)
