@@ -1,4 +1,4 @@
-"""Prepare Farm Direct 1.0 in App Store Connect using the repository's signing key."""
+"""Prepare Farm Direct releases in App Store Connect using the repository's signing key."""
 import base64
 import hashlib
 import html
@@ -321,24 +321,30 @@ def reopen_media_draft(target, version):
     raise RuntimeError("No matching, unsent Farm Direct review item to reopen")
 
 
-def submit(target, version, number):
+def processed_build(target, version_string, number):
     criteria = {"filter[app]": target["id"], "filter[version]": number,
-                "filter[preReleaseVersion.version]": "1.0.0", "filter[preReleaseVersion.platform]": "IOS"}
+                "filter[preReleaseVersion.version]": version_string, "filter[preReleaseVersion.platform]": "IOS"}
+    print(f"Checking Apple processing for version {version_string}, build {number}", flush=True)
     for _ in range(90):
         rows = api("GET", "/v1/builds", params=criteria)
         if rows:
             state = rows[0]["attributes"]["processingState"]
             if state == "VALID":
-                break
+                return rows[0]
             if state != "PROCESSING":
                 raise RuntimeError("Build " + number + " has state " + state)
         time.sleep(30)
-    else:
-        raise RuntimeError("Apple has yet to process build " + number)
+    raise RuntimeError("Apple has yet to process build " + number)
+
+
+def submit(target, version, build):
     selected = child(version, "build", optional=True)
-    if not selected or selected["id"] != rows[0]["id"]:
-        write(version["type"], relations={"build": rel("builds", rows[0]["id"])}, id=version["id"])
-    print("Selected processed build", number, flush=True)
+    if not selected or selected["id"] != build["id"]:
+        write(version["type"], relations={"build": rel("builds", build["id"])}, id=version["id"])
+    selected = child(version, "build")
+    if selected["id"] != build["id"]:
+        raise RuntimeError("Apple did not confirm the requested build")
+    print("Selected processed build", build["attributes"]["version"], flush=True)
     pending = child(target, "reviewSubmissions", params={"filter[platform]": "IOS"})
     draft = None
     for row in pending:
@@ -358,22 +364,101 @@ def submit(target, version, number):
               "appStoreVersion": rel(version["type"], version["id"])})
     result = write(draft["type"], {"submitted": True}, id=draft["id"])
     print("Apple review submission state:", result["attributes"]["state"], flush=True)
+    if result["attributes"]["state"] == "READY_FOR_REVIEW":
+        raise RuntimeError("Apple still lists the submission as a draft")
+
+
+def ready_media(localization):
+    shots = sum(shot["attributes"]["assetDeliveryState"]["state"] == "COMPLETE"
+                for group in child(localization, "appScreenshotSets") for shot in child(group, "appScreenshots"))
+    previews = sum((preview["attributes"].get("videoDeliveryState") or {}).get("state") == "COMPLETE"
+                   for group in child(localization, "appPreviewSets") for preview in child(group, "appPreviews"))
+    return shots, previews
+
+
+def submit_update(target, versions, version_string, number, notes):
+    version = next((row for row in versions if row["attributes"]["versionString"] == version_string), None)
+    if version and already_submitted(version, number):
+        return
+    released = {"READY_FOR_DISTRIBUTION", "READY_FOR_SALE"}
+    previous = next((row for row in versions if row["attributes"].get("appVersionState") in released
+                     or row["attributes"].get("appStoreState") in released), None)
+    if not previous:
+        raise RuntimeError("Farm Direct has no released iOS version to update")
+    build = processed_build(target, version_string, number)
+    if not version:
+        attrs = {"versionString": version_string, "platform": "IOS", "releaseType": "AFTER_APPROVAL"}
+        if previous["attributes"].get("copyright"):
+            attrs["copyright"] = previous["attributes"]["copyright"]
+        version = write("appStoreVersions", attrs, {"app": rel("apps", target["id"])})
+    selected = child(version, "build", optional=True)
+    if selected and selected["id"] != build["id"]:
+        raise RuntimeError("The App Store draft already has a different build")
+
+    locale_kind = "appStoreVersionLocalizations"
+    locales = {loc["attributes"]["locale"]: loc for loc in child(version, locale_kind)}
+    listing_fields = ("description", "keywords", "marketingUrl", "promotionalText", "supportUrl")
+    for original in child(previous, locale_kind):
+        language = original["attributes"]["locale"]
+        loc = locales.get(language)
+        if not loc:
+            values = {field: original["attributes"][field] for field in listing_fields if original["attributes"].get(field)}
+            values.update(locale=language, whatsNew=notes)
+            loc = write(locale_kind, values, {"appStoreVersion": rel(version["type"], version["id"])})
+        elif loc["attributes"].get("whatsNew") != notes:
+            write(loc["type"], {"whatsNew": notes}, id=loc["id"])
+
+        expected_shots, expected_previews = ready_media(original)
+        shots, previews = ready_media(loc)
+        if language == target["attributes"]["primaryLocale"]:
+            if shots < expected_shots:
+                screenshots(loc)
+            if previews < expected_previews:
+                app_preview(loc)
+            shots, previews = ready_media(loc)
+        if shots < expected_shots or previews < expected_previews:
+            raise RuntimeError("The App Store update is missing approved media for " + language)
+        print(f"{language}: {shots} ready screenshots, {previews} ready previews", flush=True)
+
+    review = child(version, "appStoreReviewDetail", optional=True)
+    fields = ("contactFirstName", "contactLastName", "contactPhone", "contactEmail")
+    if not review or not all(review["attributes"].get(field) for field in fields):
+        original = child(previous, "appStoreReviewDetail")["attributes"]
+        if not all(original.get(field) for field in fields):
+            raise RuntimeError("The released version has incomplete reviewer contact details")
+        values = {field: original[field] for field in fields}
+        values.update(demoAccountRequired=False, notes=notes)
+        if review:
+            write(review["type"], values, id=review["id"])
+        else:
+            write("appStoreReviewDetails", values, {"appStoreVersion": rel(version["type"], version["id"])})
+    submit(target, version, build)
 
 
 def main():
     target = app("au.farmdirect.app")
+    if target["id"] != "6834272915":
+        raise RuntimeError("Unexpected Farm Direct App Store ID")
     locale = target["attributes"]["primaryLocale"]
     if locale not in ("en-AU", "en-US", "en-GB"):
         raise RuntimeError("Unexpected primary language " + locale)
     print("App Store Connect app", target["id"], "primary language", locale, flush=True)
     versions = child(target, "appStoreVersions", params={"filter[platform]": "IOS"})
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    event = json.loads(Path(event_path).read_text()) if event_path else {}
+    message = event.get("head_commit", {}).get("message", "")
+    match = re.search(r"\[submit-(\d+)\]", message)
+    number = match.group(1) if match else None
+    version_string = json.loads((ROOT / "app.json").read_text())["expo"]["version"]
+    if version_string != "1.0.0":
+        notes = message.partition("\n\n")[2].strip()
+        if not number or not notes:
+            raise RuntimeError("Select the build with [submit-<number>] and put the release notes in the commit body")
+        submit_update(target, versions, version_string, number, notes)
+        return
     version = next((v for v in versions if v["attributes"]["versionString"] in ("1.0.0", "1.0")), None)
     if not version:
         version = write("appStoreVersions", {"versionString": "1.0.0", "platform": "IOS"}, {"app": rel("apps", target["id"])})
-    event_path = os.environ.get("GITHUB_EVENT_PATH")
-    event = json.loads(Path(event_path).read_text()) if event_path else {}
-    match = re.search(r"\[submit-(\d+)\]", event.get("head_commit", {}).get("message", ""))
-    number = match.group(1) if match else None
     if already_submitted(version, number):
         return
     write("apps", {"contentRightsDeclaration": "USES_THIRD_PARTY_CONTENT"}, id=target["id"])
@@ -416,7 +501,7 @@ def main():
         deadline = time.monotonic() + (345 * 60 if wait_for_privacy else 0)
         while True:
             try:
-                submit(target, version, number)
+                submit(target, version, processed_build(target, "1.0.0", number))
                 break
             except PrivacyAnswersPending:
                 remaining = deadline - time.monotonic()
