@@ -1783,6 +1783,7 @@ jobs:
           avatar=os.environ["CAPTURE_OPERATION"] in {"avatar-test","avatar-core"}
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
+          figure_labels=("FigureThreeQuarter","FigureFemale","FigureUnselected")
           groups=json.loads((exports/"manifest.json").read_text())
           if not isinstance(groups,list): raise SystemExit("Unsupported attachment manifest format")
           chosen={}
@@ -1793,8 +1794,8 @@ jobs:
               if journal: test="EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"
               def from_case(case):
                   return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
-              if from_case(test): allowed_labels=labels
-              elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","PhotoPickerProbe")
+              if from_case(test): allowed_labels=labels+figure_labels if avatar else labels
+              elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
               elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
               else: continue
@@ -1833,8 +1834,9 @@ jobs:
           if missing:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
-          if avatar and "PhotoPickerProbe" in chosen: labels=labels+("PhotoPickerProbe",)
-          if avatar and "StorePhotoStudio" in chosen: labels=labels+("StorePhotoStudio",)
+          if avatar:
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait")
+              labels+=tuple(label for label in extras if label in chosen)
           if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
           if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
           for label in labels:
