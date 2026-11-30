@@ -507,6 +507,7 @@ jobs:
                   raise SystemExit(f"Production figure resource differs from the approved input: {name}")
               print(f"Verified {name} ({source.stat().st_size} bytes) in iPhone archive")
           PYFIGURE
+          if [[ -f Scripts/check-archive-privacy.py ]]; then python3 Scripts/check-archive-privacy.py "$app"; fi
           [[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == au.kissiandxo.projectirl ]]
           [[ "$(plutil -extract CFBundleIdentifier raw "$widget/Info.plist")" == au.kissiandxo.projectirl.widgets ]]
           [[ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" == false ]]
