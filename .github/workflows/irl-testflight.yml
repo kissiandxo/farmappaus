@@ -859,9 +859,9 @@ jobs:
               return page.data.length !== 0 || Boolean(page.links?.next);
             }
 
-            async function findAUPrices(schedule) {
+            async function findAUPrices(schedule, kinds) {
               const prices = [];
-              for (const kind of ['manualPrices','automaticPrices']) {
+              for (const kind of kinds) {
                 await pages('appPriceSchedules/' + encodeURIComponent(schedule.id) + '/' + kind, {
                   'filter[territory]':aus, include:'territory,appPricePoint',
                   'fields[appPrices]':'startDate,endDate,appPricePoint,territory',
@@ -910,10 +910,12 @@ jobs:
             async function inspectPrice() {
               const schedule = await optional('appPriceSchedule','appPriceSchedules');
               if (!schedule) return {empty:true,base:aus};
-              const prices = await findAUPrices(schedule);
-              if (prices.length) return {empty:false, free:freeNow(prices), prices};
-              const [manual,automatic] = await Promise.all([anyPrice(schedule,'manualPrices'), anyPrice(schedule,'automaticPrices')]);
-              if (manual || automatic) return {empty:false,free:false,prices:[]};
+              const kinds=['manualPrices','automaticPrices'];
+              const available=await Promise.all(kinds.map(kind=>anyPrice(schedule,kind)));
+              if (available.some(Boolean)) {
+                const prices=await findAUPrices(schedule,kinds.filter((_,i)=>available[i]));
+                return {empty:false,free:freeNow(prices),prices};
+              }
               let base;
               try {
                 const linkage = await api('appPriceSchedules/' + encodeURIComponent(schedule.id) + '/relationships/baseTerritory', {}, 'GET');
