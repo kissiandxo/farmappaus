@@ -2130,6 +2130,7 @@ jobs:
                   elif from_case("MealCopyJourneyTests/testChoosePastMealAndReviewHalfPortionBeforeLogging"): allowed_labels=("RepeatMealPortion",)
                   else: continue
               elif compact and from_case("FirstHourJourneyTests/testFirstHourOnNarrowiPhone"): allowed_labels=first_narrow
+              elif audit and from_case("ReminderNavigationTests/testNotificationDenialAndSettingsRecoveryKeepTrackingAvailable"): allowed_labels=("ReminderMealRoute",)
               elif audit and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
               elif audit and from_case("FirstHourJourneyTests/testFirstHourAtAccessibilitySize"): allowed_labels=first_large
               elif audit:
@@ -2188,7 +2189,7 @@ jobs:
           if avatar:
               extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint")
               labels+=tuple(label for label in extras if label in chosen)
-          if audit: labels+=tuple(label for label in first_standard+first_large if label in chosen)
+          if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute",) if label in chosen)
           if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
