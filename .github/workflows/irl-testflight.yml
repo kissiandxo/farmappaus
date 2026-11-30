@@ -31,6 +31,11 @@ on:
         type: choice
         options: [xcode-27, macos-26]
         default: xcode-27
+      avatar_scope:
+        description: Native figure acceptance scope
+        type: choice
+        options: [full, recheck]
+        default: full
       journal_scope:
         description: Journal acceptance scope for the simulator run
         type: choice
@@ -1728,6 +1733,7 @@ jobs:
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
       IRL_JOURNAL_SCOPE: ${{ inputs.journal_scope || 'full' }}
+      IRL_AVATAR_SCOPE: ${{ inputs.avatar_scope || 'full' }}
       IRL_COMMIT: 4eb8d0d47839f34a24e6ed2339862f50cf55ed77
       IRL_TREE: 8c769cfd17a051b3151f674774bf73c0dfe2ff18
     steps:
@@ -2312,6 +2318,13 @@ jobs:
               selection+=(-only-testing:ProjectIRLTests/SleepHealthMappingTests)
               export IRL_SLEEP_MAPPING_TESTS=1
             fi
+          elif [[ "$IRL_TEST_MODE" == 'avatar-core' && "$IRL_AVATAR_SCOPE" == recheck ]]; then
+            selection+=(-only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests/testClearSpectacleRimsKeepTheFaceVisibleAndOpaqueEyeCoversRequireAnotherPortrait
+                        -only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests/testTiltedOrMirroredOneEyeProfileCannotUseItsEarAsTheSecondEye
+                        -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testClearFullBodyPhotoProducesAnImageDerivedSilhouette
+                        -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testJointGeometryAndDepthTestedMuscleTintPreserveTheFigure
+                        -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testCollectorTankShouldersRemainHighlightedDuringAnOrbit
+                        -only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testRenderCharacterTurntable)
           elif [[ "$IRL_TEST_MODE" == 'avatar-core' ]]; then
             selection+=(-only-testing:ProjectIRLTests/AvatarPhotoAnalysisTests -only-testing:ProjectIRLTests/PhotoAvatarRenderTests)
           elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then
@@ -2340,7 +2353,7 @@ jobs:
             # simulator returned an empty local storefront with the identical catalog.
             selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
-          if [[ ( "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' ) && -f NativeTests/CollectorPosterTests.swift ]]; then
+          if [[ ( "$IRL_TEST_MODE" == 'avatar-core' && "$IRL_AVATAR_SCOPE" == full || "$IRL_TEST_MODE" == 'avatar-test' ) && -f NativeTests/CollectorPosterTests.swift ]]; then
             selection+=(-only-testing:ProjectIRLTests/CollectorPosterTests)
             export IRL_COLLECTOR_POSTER=1
           fi
@@ -2353,7 +2366,7 @@ jobs:
                         -only-testing:ProjectIRLUITests/StoreFeatureJourneyTests/testOpeningTheMapKeepsTheMuscleAndAngleTouchedOnTheDashboard)
             export IRL_HERO_TESTS=1
           fi
-          if [[ ( "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' ) && -f NativeTests/CollectorTurntableTests.swift ]]; then
+          if [[ ( "$IRL_TEST_MODE" == 'avatar-core' && "$IRL_AVATAR_SCOPE" == full || "$IRL_TEST_MODE" == 'avatar-test' ) && -f NativeTests/CollectorTurntableTests.swift ]]; then
             selection+=(-only-testing:ProjectIRLTests/CollectorTurntableTests)
             export IRL_COLLECTOR_MOVIE=1
           fi
@@ -2445,7 +2458,7 @@ jobs:
               work=Path(os.environ["RUNNER_TEMP"])/"irl-qa"
               device=json.loads((work/"runtime.json").read_text())
               metadata={
-                  "version":1, "mode":sys.argv[2], "journalScope":os.environ.get("IRL_JOURNAL_SCOPE") if sys.argv[2]=="journal-test" else None, "passed":counts["Passed"], "suites":sorted(suites),
+                  "version":1, "mode":sys.argv[2], "avatarScope":os.environ.get("IRL_AVATAR_SCOPE") if sys.argv[2]=="avatar-core" else None, "journalScope":os.environ.get("IRL_JOURNAL_SCOPE") if sys.argv[2]=="journal-test" else None, "passed":counts["Passed"], "suites":sorted(suites),
                   "source":os.environ["IRL_COMMIT"], "tree":os.environ["IRL_TREE"],
                   "workflow":os.environ["GITHUB_SHA"], "run":int(os.environ["GITHUB_RUN_ID"]),
                   "attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]), **device,
@@ -2455,6 +2468,7 @@ jobs:
           if avatar:
               expected={"PhotoAvatarRenderTests","CharacterSceneTests","PhotoAvatarVaultTests","AvatarPhotoAnalysisTests","PhotoAvatarJourneyTests"}
               if sys.argv[2]=="avatar-core": expected={"AvatarPhotoAnalysisTests","PhotoAvatarRenderTests"}
+              if sys.argv[2]=="avatar-core" and os.environ.get("IRL_AVATAR_SCOPE")=="recheck" and counts["Passed"]!=6: sys.exit(1)
               if os.environ.get("IRL_COLLECTOR_MOVIE")=="1": expected.add("CollectorTurntableTests")
               if os.environ.get("IRL_MOVIE_JOURNEY")=="1": expected.add("CollectorTurntableJourneyTests")
               if os.environ.get("IRL_COLLECTOR_POSTER")=="1": expected.add("CollectorPosterTests")
