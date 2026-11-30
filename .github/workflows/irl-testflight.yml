@@ -1807,6 +1807,14 @@ jobs:
             # simulator returned an empty local storefront with the identical catalog.
             selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
+          if [[ ( "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' ) && -f NativeTests/CollectorPosterTests.swift ]]; then
+            selection+=(-only-testing:ProjectIRLTests/CollectorPosterTests)
+            export IRL_COLLECTOR_POSTER=1
+          fi
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' && -f UITests/CollectorPosterJourneyTests.swift ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/CollectorPosterJourneyTests)
+            export IRL_POSTER_JOURNEY=1
+          fi
           configuration=Debug
           if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
@@ -1861,6 +1869,8 @@ jobs:
           if avatar:
               expected={"PhotoAvatarRenderTests","CharacterSceneTests","PhotoAvatarVaultTests","AvatarPhotoAnalysisTests","PhotoAvatarJourneyTests"}
               if sys.argv[2]=="avatar-core": expected={"AvatarPhotoAnalysisTests","PhotoAvatarRenderTests"}
+              if os.environ.get("IRL_COLLECTOR_POSTER")=="1": expected.add("CollectorPosterTests")
+              if os.environ.get("IRL_POSTER_JOURNEY")=="1": expected.add("CollectorPosterJourneyTests")
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
@@ -1960,6 +1970,7 @@ jobs:
                   elif from_case("ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize"): allowed_labels=audit_large
                   else: continue
               elif from_case(test): allowed_labels=labels+figure_labels if avatar else labels
+              elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
               elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview",)
@@ -2001,7 +2012,7 @@ jobs:
               print("Only partial render diagnostics are available.")
               labels=tuple(label for label in labels if label in chosen)
           if avatar:
-              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait")
+              extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard")
               labels+=tuple(label for label in extras if label in chosen)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
           if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
