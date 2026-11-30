@@ -845,7 +845,16 @@ jobs:
             }
 
             async function anyPrice(schedule, name) {
-              const page = await api('appPriceSchedules/' + encodeURIComponent(schedule.id) + '/' + name, {limit:'1'}, 'GET');
+              let page;
+              try { page=await api('appPriceSchedules/'+encodeURIComponent(schedule.id)+'/'+name, {limit:'1'}, 'GET'); }
+              catch (err) {
+                if (err.status!==404) throw err;
+                const rel=await api(appRoot+'/appPriceSchedule',{include:name,['limit['+name+']']:'1'});
+                const entries=rel.data?.relationships?.[name]?.data;
+                if (Array.isArray(entries)) return entries.length>0;
+                if (rel.data?.id===schedule.id && !(rel.included||[]).length) return false;
+                throw err;
+              }
               assert(Array.isArray(page.data), 'Invalid price schedule collection.');
               return page.data.length !== 0 || Boolean(page.links?.next);
             }
