@@ -44,7 +44,7 @@ env:
     gXhAeLF4pZVqh2iLYnxCNwFQmkXP3b8MmQI125LuSU2IaK8DFUCi079iTCzi/87+
     6hXDQSv1aLkdPo9JvympWx7hxRUuSxVbaMGPotAISnipAgMBAAE=
     -----END PUBLIC KEY-----
-  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","device-compile","experience-audit","compact-audit","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
+  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","sign-check","device-compile","experience-audit","compact-audit","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
   group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'device-compile' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
