@@ -2195,6 +2195,15 @@ jobs:
               if journal: test="EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"
               def from_case(case):
                   return any(re.search(r"(?:^|/)"+case+r"(?:\(\))?/?$",urllib.parse.unquote(i)) for i in ids)
+              if journal and from_case("FoodPhotoJournalTests/testBundledOnDeviceModelDistinguishesASecondFruitFromAYellowNonfoodObject"):
+                  for att in group.get("attachments",[]):
+                      label=str(att.get("suggestedHumanReadableName","")); filename=str(att.get("exportedFileName",""))
+                      if not re.fullmatch(r"FoodObjectProof(?:[_. -].*)?",label) or not filename or pathlib.Path(filename).name!=filename: continue
+                      src=exports/filename
+                      if src.is_symlink() or not src.is_file() or not 0<src.stat().st_size<256: continue
+                      line=src.read_text(errors="replace").strip()
+                      if re.fullmatch(r"banana=(?:100|[0-9]{1,2}) pineapple=(?:100|[0-9]{1,2}) tennis=(?:100|[0-9]{1,2})",line):
+                          print("Fixed food recognition controls:",line)
               if training and from_case("TrainingDraftPersistenceTests/testMeasureNativeYearEndSetPersistence"):
                   for att in group.get("attachments",[]):
                       label=str(att.get("suggestedHumanReadableName",""))
