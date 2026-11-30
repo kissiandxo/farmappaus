@@ -565,7 +565,7 @@ jobs:
               if (!/^\p{L}{3,32}$/u.test(sought)) throw Error('A single given name is required.');
               const apps = await all('apps',{'fields[apps]':'name,bundleId'});
               const farm = apps.filter(a=>a.attributes.bundleId === 'au.farmdirect.app');
-              const visera = apps.filter(a=>words(a.attributes.name).includes('visera') || words(a.attributes.bundleId).includes('visera'));
+              const visera = apps.filter(a=>a.attributes.bundleId === 'com.visera.Visera');
               if (farm.length!==1 || visera.length!==1 || farm[0].id===visera[0].id)
                 throw Error('Could not uniquely identify both reference apps. Farm matches '+farm.length+', VISERA matches '+visera.length+'.');
               const fields = {'fields[betaTesters]':'firstName,lastName,email'};
