@@ -9,7 +9,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit, compact-audit, training-test, privacy-test, device-compile]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit, compact-audit, action-check, training-test, privacy-test, device-compile]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -60,10 +60,10 @@ env:
     gXhAeLF4pZVqh2iLYnxCNwFQmkXP3b8MmQI125LuSU2IaK8DFUCi079iTCzi/87+
     6hXDQSv1aLkdPo9JvympWx7hxRUuSxVbaMGPotAISnipAgMBAAE=
     -----END PUBLIC KEY-----
-  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","sign-check","device-compile","experience-audit","compact-audit","privacy-test","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
+  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","sign-check","device-compile","experience-audit","action-check","compact-audit","privacy-test","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-status' && 'irl-read-retail-state' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'device-compile' || inputs.operation == 'privacy-test' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-status' && 'irl-read-retail-state' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'device-compile' || inputs.operation == 'action-check' || inputs.operation == 'privacy-test' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -281,7 +281,7 @@ jobs:
     steps:
       - name: Prepare IRL identifiers and check its TestFlight record
         id: apple
-        if: ${{ !contains(fromJSON('["simulator","store-test","store-journey","store-dashboard","avatar-test","avatar-core","avatar-probe","journal-test","training-test","experience-audit","compact-audit","privacy-test"]'), inputs.operation) }}
+        if: ${{ !contains(fromJSON('["simulator","store-test","store-journey","store-dashboard","avatar-test","avatar-core","avatar-probe","journal-test","training-test","experience-audit","action-check","compact-audit","privacy-test"]'), inputs.operation) }}
         env:
           IRL_OPERATION: ${{ inputs.operation }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -1722,13 +1722,13 @@ jobs:
   
   simulator:
     needs: prepare
-    if: inputs.operation == 'privacy-test' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'action-check' || inputs.operation == 'privacy-test' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'journal-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ inputs.qa_pool == 'macos-26' && 'macos-26' || (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'privacy-test' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
-    timeout-minutes: ${{ contains(fromJSON('["avatar-test","training-test","journal-test"]'), inputs.operation) && 75 || contains(fromJSON('["experience-audit","compact-audit"]'), inputs.operation) && 58 || 38 }}
+    runs-on: ${{ inputs.qa_pool == 'macos-26' && 'macos-26' || (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'compact-audit' || inputs.operation == 'action-check' || inputs.operation == 'privacy-test' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
+    timeout-minutes: ${{ contains(fromJSON('["avatar-test","training-test","journal-test"]'), inputs.operation) && 75 || contains(fromJSON('["experience-audit","action-check","compact-audit"]'), inputs.operation) && 58 || 38 }}
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
@@ -1763,6 +1763,7 @@ jobs:
           w=pathlib.Path(sys.argv[1]); exports=w/"attachments"; screens=w/"screens"
           store=os.environ["CAPTURE_OPERATION"]=="store-test"
           journal=os.environ["CAPTURE_OPERATION"]=="journal-test"
+          action=os.environ["CAPTURE_OPERATION"]=="action-check"
           audit=os.environ["CAPTURE_OPERATION"]=="experience-audit"
           compact=os.environ["CAPTURE_OPERATION"]=="compact-audit"
           training=os.environ["CAPTURE_OPERATION"]=="training-test"
@@ -1775,6 +1776,7 @@ jobs:
           first_large=tuple("FirstHourLarge"+tab for tab in tabs)
           first_narrow=tuple("FirstHourNarrow"+tab for tab in tabs)
           if audit: labels=audit_standard+audit_large
+          if action: labels=first_standard+first_large
           if compact: labels=first_narrow
           if journal: labels=("EnergyDrinkLog",)
           if avatar: labels=("AvatarDefault","AvatarFront","AvatarSide","AvatarBack","AvatarPortrait")
@@ -1824,8 +1826,8 @@ jobs:
                   else: continue
               elif compact and from_case("FirstHourJourneyTests/testFirstHourOnNarrowiPhone"): allowed_labels=first_narrow+("FirstHourNarrowStats",)
               elif audit and from_case("ReminderNavigationTests/testNotificationDenialAndSettingsRecoveryKeepTrackingAvailable"): allowed_labels=("ReminderMealRoute",)
-              elif audit and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
-              elif audit and from_case("FirstHourJourneyTests/testFirstHourAtAccessibilitySize"): allowed_labels=first_large
+              elif (action or audit) and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
+              elif (action or audit) and from_case("FirstHourJourneyTests/testFirstHourAtAccessibilitySize"): allowed_labels=first_large
               elif audit:
                   if from_case("ExperienceAuditTests/testFiveDestinationsAtStandardSize"): allowed_labels=audit_standard
                   elif from_case("ExperienceAuditTests/testFiveDestinationsAtAccessibilitySize"): allowed_labels=audit_large
@@ -1882,7 +1884,7 @@ jobs:
                   if label in chosen: raise SystemExit("Ambiguous screen capture for "+label)
                   chosen[label]=src
           missing=[label for label in labels if label not in chosen]
-          if missing and not (avatar and "PhotoPickerProbe" in chosen or (audit or compact or training or avatar or journal) and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
+          if missing and not (avatar and "PhotoPickerProbe" in chosen or (action or audit or compact or training or avatar or journal) and chosen and os.environ["NATIVE_OUTCOME"]=="failure"):
               raise SystemExit("Missing labeled screenshots: "+", ".join(missing))
           if missing:
               print("Only partial render diagnostics are available.")
@@ -2056,9 +2058,9 @@ jobs:
                       choices.append((version,d["name"] in {"iPhone 17 Pro","iPhone 16 Pro","iPhone 17"},d["state"]=="Booted",d["name"],d["udid"],d.get("deviceTypeIdentifier",""),key))
           if not choices: raise SystemExit("No available iOS 17+ iPhone simulator")
           version,_,_,model,udid,deviceType,runtime=max(choices)
-          if os.environ["IRL_TEST_MODE"] in {"avatar-test","experience-audit","journal-test","training-test","privacy-test"}:
+          if os.environ["IRL_TEST_MODE"] in {"avatar-test","experience-audit","journal-test","training-test","privacy-test","action-check"}:
               if not deviceType: raise SystemExit("Missing simulator device type")
-              name={"avatar-test":"Train4XP Photo QA","experience-audit":"Train4XP Accessibility QA","journal-test":"Train4XP Journal QA","training-test":"Train4XP Training QA","privacy-test":"Train4XP Privacy QA"}[os.environ["IRL_TEST_MODE"]]
+              name={"avatar-test":"Train4XP Photo QA","experience-audit":"Train4XP Accessibility QA","journal-test":"Train4XP Journal QA","training-test":"Train4XP Training QA","privacy-test":"Train4XP Privacy QA","action-check":"Train4XP First Hour QA"}[os.environ["IRL_TEST_MODE"]]
               udid=subprocess.check_output(["xcrun","simctl","create",name,deviceType,runtime],text=True).strip()
               if not re.fullmatch(r"[0-9a-fA-F-]{36}",udid): raise SystemExit("Unable to create a dedicated simulator")
           from pathlib import Path
@@ -2068,7 +2070,7 @@ jobs:
           print(udid)
           PY
           )"
-          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'privacy-test' || "$IRL_TEST_MODE" == 'compact-audit' ]]; then
+          if [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'action-check' || "$IRL_TEST_MODE" == 'privacy-test' || "$IRL_TEST_MODE" == 'compact-audit' ]]; then
             trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
           fi
           if [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
@@ -2220,6 +2222,9 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests)
               export IRL_CONVENIENCE_TESTS=1
             fi
+          elif [[ "$IRL_TEST_MODE" == 'action-check' ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtStandardWidth
+                        -only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtAccessibilitySize)
           elif [[ "$IRL_TEST_MODE" == 'compact-audit' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourOnNarrowiPhone)
           elif [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
@@ -2395,13 +2400,13 @@ jobs:
                         -skip-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtAccessibilitySize)
           fi
           configuration=Debug
-          if [[ "$IRL_TEST_MODE" == 'privacy-test' || "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
+          if [[ "$IRL_TEST_MODE" == 'action-check' || "$IRL_TEST_MODE" == 'privacy-test' || "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           native_start=$SECONDS
           scheme=ProjectIRL
           if [[ ( "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'privacy-test' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPNative.xcscheme ]]; then
             scheme=Train4XPNative
           fi
-          if [[ ( "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'store-dashboard' || "$IRL_TEST_MODE" == 'store-journey' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPScreens.xcscheme ]]; then
+          if [[ ( "$IRL_TEST_MODE" == 'action-check' || "$IRL_TEST_MODE" == 'compact-audit' || "$IRL_TEST_MODE" == 'store-dashboard' || "$IRL_TEST_MODE" == 'store-journey' ) && -f ProjectIRL.xcodeproj/xcshareddata/xcschemes/Train4XPScreens.xcscheme ]]; then
             scheme=Train4XPScreens
           fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme "$scheme" -configuration "$configuration" ENABLE_TESTABILITY=YES \
@@ -2431,7 +2436,7 @@ jobs:
           try:
               with open(sys.argv[1]) as f: data=json.load(f)
           except (ValueError,OSError):
-              print("No structured XCTest case summary available."); sys.exit(1 if avatar or sys.argv[2]=="privacy-test" else 0)
+              print("No structured XCTest case summary available."); sys.exit(1 if avatar or sys.argv[2] in {"privacy-test","action-check"} else 0)
           counts=collections.Counter(); suites=set(); skipped_cases=[]
           def visit(x):
               if isinstance(x,list):
@@ -2480,6 +2485,7 @@ jobs:
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
+          if sys.argv[2]=="action-check" and (counts["Passed"]!=2 or sum(counts.values())!=2 or suites!={"FirstHourJourneyTests"}): sys.exit(1)
           if sys.argv[2]=="privacy-test":
               expected={"ProgressPhotoTests","PhotoAvatarVaultTests","CollectorTurntableTests","RoutineFileNativeTests",
                         "WorkoutCardHandoffNativeTests","FitnessFileHandoffNativeTests","HealthForegroundRefreshTests"}
@@ -2549,7 +2555,7 @@ jobs:
           if os.environ.get("IRL_INCLUDE_WATER")=="1" and "WaterXPJourneyTests" not in suites:
               print("Missing passing water XP journey"); sys.exit(1)
           PYRESULT
-          elif [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'privacy-test' ]]; then native=1
+          elif [[ "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'privacy-test' || "$IRL_TEST_MODE" == 'action-check' ]]; then native=1
           fi
           if [[ "$native" != 0 ]]; then
             grep -E 'error:|XCTAssert|XCTUnwrap|Failed to|failed -' "$work"/native.log 2>/dev/null | cut -c1-500 | tail -38 || true
