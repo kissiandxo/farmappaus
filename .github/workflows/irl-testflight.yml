@@ -71,8 +71,8 @@ jobs:
           const {data:apps} = await api('apps', null, {'filter[bundleId]':bundle,'fields[apps]':'bundleId'});
           const record = apps.find(a=>a.attributes.bundleId===bundle);
           if (!record) console.log('No accessible IRL app record for ' + bundle);
-          await identifier(bundle, 'Project IRL', ['HEALTHKIT','APP_GROUPS']);
-          await identifier(bundle+'.widgets', 'Project IRL Widgets', ['APP_GROUPS']);
+          await identifier(bundle, 'Project IRL', ['HEALTHKIT']);
+          await identifier(bundle+'.widgets', 'Project IRL Widgets', []);
           if (!record) {
             appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Apple has no accessible app record for `au.kissiandxo.projectirl`. The app and widget bundle IDs are registered. Create the iOS app in App Store Connect and rerun.\n');
             appendFileSync(process.env.GITHUB_OUTPUT,'number=1\n');
@@ -107,8 +107,8 @@ jobs:
       group: ${{ (inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-device-check' || 'testflight' }}
       cancel-in-progress: false
     env:
-      IRL_COMMIT: 1cb8f9142daf5322c05fe38bc5dbbfe7252e6dd3
-      IRL_TREE: fa12a77cd0cb171cc25b32106d36174b7c2a31f8
+      IRL_COMMIT: c1ff1f32ad715bf1af50a9c8d80f3982d1e32568
+      IRL_TREE: 2bce8cb506929a810ea6104e0dca0130e0b75037
       IRL_BUILD_NUMBER: ${{ needs.prepare.outputs.number }}
     steps:
       - &irl_xcode
@@ -317,6 +317,7 @@ jobs:
           if (!valid) throw Error('Upload returned, but Apple has not confirmed processing in 45 minutes. Check before retrying.');
           const link='https://appstoreconnect.apple.com/apps/'+e.APP_ID+'/testflight/ios/'+valid.id;
           appendFileSync(e.GITHUB_STEP_SUMMARY,'Verified [IRL 0.1.0 ('+e.BUILD_NUMBER+')]('+link+') in TestFlight.\n');
+          console.log('Verified IRL TestFlight build '+e.BUILD_NUMBER+': '+link);
           const locale='en-AU';
           const whatToTest='Create a character, log and finish a workout, then check the XP receipt and daily missions. Try resuming a saved session and reviewing the weekly report. Apple Health is optional.';
           const existing=(await api('builds/'+valid.id+'/betaBuildLocalizations')).data.find(x=>x.attributes.locale===locale);
@@ -337,8 +338,8 @@ jobs:
     permissions: {}
     env:
       IRL_QA_LANE: ${{ matrix.lane }}
-      IRL_COMMIT: 1cb8f9142daf5322c05fe38bc5dbbfe7252e6dd3
-      IRL_TREE: fa12a77cd0cb171cc25b32106d36174b7c2a31f8
+      IRL_COMMIT: c1ff1f32ad715bf1af50a9c8d80f3982d1e32568
+      IRL_TREE: 2bce8cb506929a810ea6104e0dca0130e0b75037
     steps:
       - *irl_xcode
       - *irl_verified_source
