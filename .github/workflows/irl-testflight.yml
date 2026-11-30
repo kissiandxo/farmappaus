@@ -39,7 +39,7 @@ on:
       action_scope:
         description: Test first-hour touch actions or first-permission reminder delivery on a newly created iPhone
         type: choice
-        options: [first-hour, notifications, candidate]
+        options: [first-hour, notifications, candidate, spoken-date]
         default: first-hour
       journal_scope:
         description: Journal acceptance scope for the simulator run
@@ -285,7 +285,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
+      IRL_COMMIT: ${{ inputs.operation == 'action-check' && inputs.action_scope == 'spoken-date' && '41d8479a7fd2093d9808f862018b562e6a88dce2' || '86d39c1012e5960b51caf35f1b0b085de453f835' }}
     outputs:
       app: ${{ steps.apple.outputs.app }}
       number: ${{ steps.apple.outputs.number }}
@@ -1761,8 +1761,8 @@ jobs:
       IRL_ACTION_SCOPE: ${{ inputs.action_scope || 'first-hour' }}
       IRL_JOURNAL_SCOPE: ${{ inputs.journal_scope || 'full' }}
       IRL_AVATAR_SCOPE: ${{ inputs.avatar_scope || 'full' }}
-      IRL_COMMIT: 86d39c1012e5960b51caf35f1b0b085de453f835
-      IRL_TREE: 67221a96144809887f0f7cd488dd17ef2d3dd844
+      IRL_COMMIT: ${{ inputs.operation == 'action-check' && inputs.action_scope == 'spoken-date' && '41d8479a7fd2093d9808f862018b562e6a88dce2' || '86d39c1012e5960b51caf35f1b0b085de453f835' }}
+      IRL_TREE: ${{ inputs.operation == 'action-check' && inputs.action_scope == 'spoken-date' && 'c3a45a350cf184943348f3e1ce8e41d77d82d1c2' || '67221a96144809887f0f7cd488dd17ef2d3dd844' }}
     steps:
       - *irl_xcode
       - name: Fetch the sealed archive from this hosted Mac run
@@ -2286,6 +2286,8 @@ jobs:
               -only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests/testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos
               -only-testing:ProjectIRLUITests/CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt
             )
+          elif [[ "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" == 'spoken-date' ]]; then
+            selection+=(-only-testing:ProjectIRLUITests/ExperienceAuditTests/testLargeAnalyticsControlsCanSelectAMetricAndDateWindow)
           elif [[ "$IRL_TEST_MODE" == 'action-check' && "$IRL_ACTION_SCOPE" == 'notifications' ]]; then
             export TEST_RUNNER_TRAIN4XP_FRESH_INSTALL=1 TEST_RUNNER_TRAIN4XP_NOTIFICATION_ALLOW=1
             selection+=(-only-testing:ProjectIRLUITests/ReminderDeliveryJourneyTests/testExplicitPermissionSchedulesMealAndRestAndTappingBothPreservesWorkout)
@@ -2598,6 +2600,8 @@ jobs:
           if sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="candidate":
               expected_methods={"testIndoorWatchActivitiesCanBeReviewedWithoutRequestingDistance","testOpenJournalFollowsHomeMidnightAndKeepsDraftsAndHistoricalDates","testOldBarcodeScreenCannotOverwriteAReplacementJournalAfterStoreReload","testInteractiveSpinTurnsTheDisplayedFigureAndStopsOnInterruption","testRenderCharacterTurntable","testProductionMovieDecodesTurnAndSelectedSurfaceWithPrivateCleanup","testFirstHourAtStandardWidth","testActualTestFlight7SplitRowsKeepPrivateJournalAndPendingSetAcrossUpgrade","testOnboardingStepImportAppearsOnTheFirstMissionAndAStaleManualImportCannotReadForTheNextCharacter","testChangingTheComparedCopyImmediatelyWithholdsThePreviousImageAndItsErrors","testSelectionBorderKeepsDarkAndLightPixelsOnPlateAndFoodColours","testRemovingTheSetThatStartedRestAlsoClearsTheActiveCountdown","testWorkingSetCanBeUncheckedAndCompletedWithoutLosingItsLoadOrDoubleCredit","testWatchRunOpensFromItsDayAndReturnsToTheSameSavedCardioSession","testAnOlderHTTP200CannotRepublishAWithdrawnLiftFromAnotherReader","testFractionalEffortSurvivesChangingRepetitionsAndAppearsInTheSavedReport","testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail","testLargeAnalyticsControlsCanSelectAMetricAndDateWindow","testWaterLevelUpOpensTheNewEditionAndItsActualReceipt","testBaseCharacterPreviewRotatesAndSelectsMuscleWithoutPhotos","testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"}
               if expected_methods!=passed_methods or sum(counts.values())!=counts["Passed"] or counts["Passed"]!=len(expected_methods): sys.exit(1)
+          elif sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="spoken-date":
+              if counts["Passed"]!=1 or sum(counts.values())!=1 or passed_methods!={"testLargeAnalyticsControlsCanSelectAMetricAndDateWindow"}: sys.exit(1)
           elif sys.argv[2]=="action-check" and os.environ.get("IRL_ACTION_SCOPE")=="notifications":
               if counts["Passed"]!=1 or sum(counts.values())!=1 or suites!={"ReminderDeliveryJourneyTests"}: sys.exit(1)
           elif sys.argv[2]=="action-check":
@@ -2689,7 +2693,7 @@ jobs:
           if-no-files-found: warn
       - name: Select and encrypt the five principal screen captures
         id: capture
-        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && inputs.operation != 'privacy-test' && steps.native.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && inputs.operation != 'privacy-test' && inputs.action_scope != 'spoken-date' && steps.native.outcome != 'skipped' }}
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
