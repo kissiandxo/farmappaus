@@ -1803,6 +1803,14 @@ jobs:
             selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests -only-testing:ProjectIRLUITests/WaterXPJourneyTests)
             export IRL_INCLUDE_ENERGY=1 IRL_INCLUDE_WATER=1
             selection+=(-only-testing:ProjectIRLTests/MealRecognitionTests)
+            if [[ -f UITests/NutritionHistoryJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/NutritionHistoryJourneyTests)
+              export IRL_NUTRITION_HISTORY=1
+            fi
+            if [[ -f UITests/ProgressPhotoJourneyTests.swift && -f NativeTests/ProgressPhotoTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/ProgressPhotoJourneyTests -only-testing:ProjectIRLTests/ProgressPhotoTests)
+              export IRL_PROGRESS_PHOTOS=1
+            fi
             if [[ -f NativeTests/MealPhotoRegionVisionTests.swift ]]; then
               selection+=(-only-testing:ProjectIRLTests/MealPhotoRegionVisionTests)
               export IRL_FOOD_CROP_TESTS=1
@@ -1972,6 +1980,8 @@ jobs:
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if sys.argv[2]=="journal-test":
               expected={"MealRecognitionTests"}
+              if os.environ.get("IRL_NUTRITION_HISTORY")=="1": expected.add("NutritionHistoryJourneyTests")
+              if os.environ.get("IRL_PROGRESS_PHOTOS")=="1": expected.update({"ProgressPhotoJourneyTests","ProgressPhotoTests"})
               if os.environ.get("IRL_FOOD_CROP_TESTS")=="1": expected.add("MealPhotoRegionVisionTests")
               if os.environ.get("IRL_BARCODE_TESTS")=="1": expected.update({"ProductBarcodeVisionTests","ProductBarcodeJourneyTests"})
               if os.environ.get("IRL_FOOD_ENERGY_TESTS")=="1": expected.add("MealEnergyJourneyTests")
@@ -2075,6 +2085,7 @@ jobs:
               elif avatar and from_case("CollectorPosterTests/testRealFigureAndEditableAngleProduceOriginalNineBySixteenShareAsset"): allowed_labels=("CollectorShareCard",)
               elif avatar and from_case("PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete"): allowed_labels=("StorePhotoStudio","StoreFigurePortrait","PhotoPickerProbe")
               elif store and from_case("EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels"): allowed_labels=("EnergyDrinkLog",)
+              elif journal and from_case("ProgressPhotoJourneyTests/testReviewDateCompareCancelDeleteAndErasePrivateProgressCopies"): allowed_labels=("ProgressPhotoComparison",)
               elif journal and from_case("FoodPhotoJourneyTests/testPhotographRecognitionReviewAndEditAStoredMeal"): allowed_labels=("MealPhotoReview",)
               elif (store or journal) and from_case("WaterXPJourneyTests/testFirstGlassEarnsFiveXPAndTheNextOnlyAddsWater"): allowed_labels=("WaterReward",)
               else: continue
@@ -2118,6 +2129,7 @@ jobs:
               labels+=tuple(label for label in extras if label in chosen)
           if training and "FocusTimerReady" in chosen: labels=labels+("FocusTimerReady",)
           if training and "RepeatMealPortion" in chosen: labels=labels+("RepeatMealPortion",)
+          if journal and "ProgressPhotoComparison" in chosen: labels=labels+("ProgressPhotoComparison",)
           if journal and "MealPhotoReview" in chosen: labels=labels+("MealPhotoReview",)
           if (store or journal) and "WaterReward" in chosen: labels=labels+("WaterReward",)
           if store and "EnergyDrinkLog" in chosen: labels=labels+("EnergyDrinkLog",)
