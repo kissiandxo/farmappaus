@@ -1862,7 +1862,7 @@ jobs:
                   elif from_case("CardioWorkoutDistanceJourneyTests/testConfirmWatchDistanceThenCorrectMilesWithoutASecondReceipt"): allowed_labels=("WatchCardioDistanceReview",)
                   elif from_case("LiftReviewHistoryJourneyTests/testPrepareCopyCheckOfflineAndForgetPrivateReviewWithoutSendingMail"): allowed_labels=("PrivateLiftReviewHistory",)
                   else: continue
-              elif action and os.environ.get("IRL_ACTION_SCOPE")=="notifications" and from_case("ReminderDeliveryJourneyTests/testExplicitPermissionSchedulesMealAndRestAndTappingBothPreservesWorkout"): allowed_labels=labels
+              elif action and os.environ.get("IRL_ACTION_SCOPE")=="notifications" and from_case("ReminderDeliveryJourneyTests/testExplicitPermissionSchedulesMealAndRestAndTappingBothPreservesWorkout"): allowed_labels=labels+(("NotificationAuthorizationProbe",) if os.environ["NATIVE_OUTCOME"]=="failure" else ())
               elif audit and from_case("ReminderNavigationTests/testNotificationDenialAndSettingsRecoveryKeepTrackingAvailable"): allowed_labels=("ReminderMealRoute",)
               elif (action or audit) and from_case("FirstHourJourneyTests/testFirstHourAtStandardWidth"): allowed_labels=first_standard
               elif (action or audit) and from_case("FirstHourJourneyTests/testFirstHourAtAccessibilitySize"): allowed_labels=first_large
@@ -1913,7 +1913,7 @@ jobs:
                           continue
                   matches=[label for label in allowed_labels if re.fullmatch(re.escape(label)+r"(?:[_. -].*)?",name)]
                   if len(matches)!=1: continue
-                  if matches[0] not in {"PhotoPickerProbe","TurntableShareProbe"} and (att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot")): continue
+                  if matches[0] not in {"PhotoPickerProbe","TurntableShareProbe","NotificationAuthorizationProbe"} and (att.get("isAssociatedWithFailure") or att.get("isFailureScreenshot")): continue
                   fname=att.get("exportedFileName","")
                   if not fname or pathlib.Path(fname).name!=fname: raise SystemExit("Invalid exported file name")
                   src=exports/fname
@@ -1931,6 +1931,7 @@ jobs:
               extras=figure_labels+("PhotoPickerProbe","StorePhotoStudio","StoreFigurePortrait","CollectorShareCard","CollectorDashboard","CollectorDashboardLargeText","CollectorTurntable","TurntablePreview","AvatarSecondPortrait","AvatarFacePaint","AvatarSecondPaint","PortraitOrbit","SecondPortraitOrbit","EarnedCollectorEdition","ChestTrainingHistory","FigureTank","FigureTankUnselected","FigureShoulderRim","TurntableDecodedFrames","FigurePrivacyPhases","TurntableShareSheet","TurntableShareProbe","FaceMarkersReview")
               labels+=tuple(label for label in extras if label in chosen)
           if audit: labels+=tuple(label for label in first_standard+first_large+("ReminderMealRoute","ScrolledTraining","ScrolledMissions","ScrolledAnalytics") if label in chosen)
+          if action and os.environ.get("IRL_ACTION_SCOPE")=="notifications" and "NotificationAuthorizationProbe" in chosen: labels+=("NotificationAuthorizationProbe",)
           if compact and "FirstHourNarrowStats" in chosen: labels+=("FirstHourNarrowStats",)
           if training: labels+=tuple(label for label in ("RoutineFilePreview","RoutineImportPreview") if label in chosen)
           if training: labels+=tuple(label for label in ("DuplicateSetReview","EquippedOxideTank","PersonalRecordSets") if label in chosen)
