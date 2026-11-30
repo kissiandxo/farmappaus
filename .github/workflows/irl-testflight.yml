@@ -220,6 +220,13 @@ jobs:
           trap 'rm -f "$log"' EXIT
           if ! Scripts/manual-sign/sign-archive.sh >"$log" 2>&1; then
             grep -E '^(IRL (signing|profile|manual signing|temporary signing)|Apple (upload response:|altool|upload timed out))' "$log" | cut -c1-650 | head -40 || true
+            # A local resume-file warning can accompany an accepted Apple upload.
+            # Reconcile this exact build with Apple before recording the outcome.
+            if grep -q '^IRL signing stopped while uploading the signed IRL IPA' "$log" &&
+               grep -Eq "^Apple (upload response: .*CDUploaderStateInfoResumeFilePath|altool exited with status 0 without a confirmed delivery receipt|upload timed out)" "$log"; then
+              echo 'Apple delivery receipt is ambiguous. Verifying this exact build with App Store Connect.'
+              exit 0
+            fi
             echo "::error::IRL signing or upload failed. See the Apple response above and the job summary."
             exit 1
           fi
@@ -391,9 +398,15 @@ jobs:
             if (e.INSPECT_ONLY==='true') {
               if (item && state==='VALID') {
                 const appGroups = await api('apps/'+e.APP_ID+'/betaGroups', {'fields[betaGroups]':'isInternalGroup',limit:'200'});
-                const buildGroups = await api('betaGroups', {'filter[app]':e.APP_ID,'filter[builds]':item.id,'fields[betaGroups]':'isInternalGroup',limit:'200'});
-                const count = list=>list.data.filter(group=>group.attributes.isInternalGroup === true).length;
-                console.log('Internal groups on IRL app: '+count(appGroups)+'. Assigned to this build: '+count(buildGroups)+'.');
+                const internal = appGroups.data.filter(group=>group.attributes.isInternalGroup === true);
+                console.log('Internal groups on IRL app: '+internal.length);
+                let assigned = 0;
+                for (const group of internal) {
+                  const members = await api('betaGroups/'+encodeURIComponent(group.id)+'/builds', {'fields[builds]':'version',limit:'200'});
+                  if (members.data.some(build=>build.id===item.id)) assigned++;
+                  if (members.links?.next) throw Error('Additional pages require inspection.');
+                }
+                console.log('Internal groups assigned to this build: '+assigned);
               }
               process.exit(0);
             }
