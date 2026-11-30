@@ -8,7 +8,7 @@ on:
         description: Check Apple configuration, or build and deliver the approved IRL revision
         required: true
         type: choice
-        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit]
+        options: [prepare, simulator, verify-fixes, check-dashboard, sign-check, release, manual-release, verify-existing, inspect-existing, internal-group, invite-testers, shared-invite, beta-followup, external-review, store-status, store-prerequisites, store-submit, store-draft, store-metadata, store-assets, store-inspect-media, store-test, store-journey, store-dashboard, avatar-test, avatar-core, avatar-probe, journal-test, experience-audit, training-test]
         default: prepare
       marketing_version:
         description: Select the marketing release train (public App Store release uses 1.0)
@@ -44,9 +44,10 @@ env:
     gXhAeLF4pZVqh2iLYnxCNwFQmkXP3b8MmQI125LuSU2IaK8DFUCi079iTCzi/87+
     6hXDQSv1aLkdPo9JvympWx7hxRUuSxVbaMGPotAISnipAgMBAAE=
     -----END PUBLIC KEY-----
+  IRL_QUEUE_SOURCE: ${{ contains(fromJSON('["manual-release","experience-audit","training-test","avatar-core","avatar-test","journal-test","store-test"]'), inputs.operation) }}
   IRL_MARKETING_VERSION: ${{ inputs.marketing_version || '0.1.0' }}
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
+  group: ${{ (github.event_name == 'schedule' || inputs.operation == 'beta-followup') && 'irl-beta-review-followup' || inputs.operation == 'store-metadata' && 'irl-store-metadata' || inputs.operation == 'inspect-existing' && 'irl-inspect-upload' || (inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-probe' || inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard') && format('irl-store-test-{0}-{1}', github.sha, inputs.operation) || (inputs.operation == 'simulator' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard') && 'irl-simulator' || 'irl-release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
@@ -339,8 +340,8 @@ jobs:
           }
           JS
 
-      - name: Seal the pinned source while waiting for a signing runner
-        if: inputs.operation == 'manual-release'
+      - name: Seal the pinned source while waiting for a hosted Mac
+        if: env.IRL_QUEUE_SOURCE == 'true'
         env:
           SNAPSHOT: ${{ secrets.IRL_SOURCE_SNAPSHOT }}
           DIGEST: ${{ inputs.snapshot_digest }}
@@ -368,10 +369,10 @@ jobs:
           binding="train4xp-staging-v1\0"+os.environ["GITHUB_REPOSITORY"]+"\0"+os.environ["GITHUB_RUN_ID"]+"\0"+pin+"\0"+url
           (w/"capability").write_text(hashlib.sha256(binding.encode()).hexdigest())
           subprocess.run(["gpg","--batch","--yes","--no-symkey-cache","--compress-algo","none","--pinentry-mode","loopback","--passphrase-file",str(w/"capability"),"--symmetric","--cipher-algo","AES256","--output",str(w/"pinned-source.gpg")],input=raw,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-          print("Verified and sealed the private source for this signing run.")
+          print("Verified and sealed the private source for this hosted Mac run.")
           PYSOURCE
-      - name: Retain only the sealed signing source for one day
-        if: inputs.operation == 'manual-release'
+      - name: Retain only the sealed Mac source for one day
+        if: env.IRL_QUEUE_SOURCE == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: irl-sign-source-${{ github.run_id }}-${{ github.run_attempt }}
@@ -379,7 +380,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: Remove staging material from the Linux runner
-        if: always() && inputs.operation == 'manual-release'
+        if: always() && env.IRL_QUEUE_SOURCE == 'true'
         run: rm -rf "$RUNNER_TEMP/signing-source"
 
   build:
@@ -411,8 +412,8 @@ jobs:
           if not choices: raise SystemExit('The requested stable Xcode installation is unavailable.')
           with open(os.environ['GITHUB_ENV'],'a') as out: print('DEVELOPER_DIR='+max(choices)[1],file=out)
           PY
-      - name: Fetch the sealed archive from this signing run
-        if: inputs.operation == 'manual-release'
+      - name: Fetch the sealed archive from this hosted Mac run
+        if: env.IRL_QUEUE_SOURCE == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: irl-sign-source-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1581,12 +1582,12 @@ jobs:
   
   simulator:
     needs: prepare
-    if: inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
+    if: inputs.operation == 'training-test' || inputs.operation == 'experience-audit' || inputs.operation == 'journal-test' || inputs.operation == 'avatar-core' || inputs.operation == 'avatar-test' || inputs.operation == 'simulator' || inputs.operation == 'store-test' || inputs.operation == 'store-journey' || inputs.operation == 'store-dashboard' || inputs.operation == 'verify-fixes' || inputs.operation == 'check-dashboard'
     strategy:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(inputs.operation == 'verify-fixes' && '["current","storekit262"]' || '["current"]') }}
-    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ (inputs.operation == 'store-dashboard' || inputs.operation == 'avatar-test' || inputs.operation == 'avatar-core' || inputs.operation == 'journal-test' || inputs.operation == 'experience-audit' || inputs.operation == 'training-test' || inputs.operation == 'store-test') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 38
     permissions: {}
     env:
@@ -1595,6 +1596,12 @@ jobs:
       IRL_TREE: a1a50fd11ab356038adf2f664e56754fd13f07af
     steps:
       - *irl_xcode
+      - name: Fetch the sealed archive from this hosted Mac run
+        if: env.IRL_QUEUE_SOURCE == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: irl-sign-source-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signing-source
       - *irl_verified_source
       - name: Run native simulator tests on the approved revision
         id: native
@@ -1671,6 +1678,12 @@ jobs:
           selection=()
           if [[ "$IRL_QA_LANE" == storekit262 ]]; then
             selection+=(-only-testing:ProjectIRLTests/MembershipStoreKitTests)
+          elif [[ "$IRL_TEST_MODE" == 'training-test' ]]; then
+            selection+=(-only-testing:ProjectIRLTests/WorkoutLiveActivityTests -only-testing:ProjectIRLUITests/WorkoutLiveRouteJourneyTests)
+            if [[ -f UITests/TrainingConvenienceJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/TrainingConvenienceJourneyTests)
+              export IRL_CONVENIENCE_TESTS=1
+            fi
           elif [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/ExperienceAuditTests)
           elif [[ "$IRL_TEST_MODE" == 'journal-test' ]]; then
@@ -1705,7 +1718,7 @@ jobs:
             selection+=(-skip-testing:ProjectIRLTests/MembershipStoreKitTests)
           fi
           configuration=Debug
-          if [[ "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
+          if [[ "$IRL_TEST_MODE" == 'training-test' || "$IRL_TEST_MODE" == 'experience-audit' || "$IRL_TEST_MODE" == 'journal-test' || "$IRL_TEST_MODE" == 'avatar-core' || "$IRL_TEST_MODE" == 'avatar-test' || "$IRL_TEST_MODE" == 'store-test' || "$IRL_TEST_MODE" == 'store-journey' || "$IRL_TEST_MODE" == 'store-dashboard' ]]; then configuration=Release; fi
           xcodebuild -quiet -project ProjectIRL.xcodeproj -scheme ProjectIRL -configuration "$configuration" ENABLE_TESTABILITY=YES \
             -destination "platform=iOS Simulator,id=$device" -destination-timeout 90 \
             -parallel-testing-enabled NO -derivedDataPath "$work/derived" \
@@ -1748,6 +1761,11 @@ jobs:
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
+          if sys.argv[2]=="training-test":
+              expected={"WorkoutLiveActivityTests","WorkoutLiveRouteJourneyTests"}
+              if os.environ.get("IRL_CONVENIENCE_TESTS")=="1": expected.add("TrainingConvenienceJourneyTests")
+              if missing:=expected-suites: print("Missing passing training suites:",", ".join(sorted(missing))); sys.exit(1)
+              if sum(counts.values())!=counts["Passed"]: sys.exit(1)
           if sys.argv[2]=="experience-audit" and ("ExperienceAuditTests" not in suites or sum(counts.values())!=counts["Passed"]): sys.exit(1)
           if os.environ.get("IRL_INCLUDE_ENERGY")=="1":
               expected={"EnergyDrinkJourneyTests","EnergyDrinkPersistenceTests"}
@@ -1764,7 +1782,7 @@ jobs:
           [[ "$domain" == 0 && "$native" == 0 ]]
       - name: Select and encrypt the five principal screen captures
         id: capture
-        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && steps.native.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.lane == 'current' && inputs.operation != 'training-test' && inputs.operation != 'store-journey' && inputs.operation != 'store-dashboard' && steps.native.outcome != 'skipped' }}
         shell: bash
         env:
           IRL_QA_PUBLIC_KEY: ${{ vars.IRL_QA_PUBLIC_KEY || env.IRL_QA_FALLBACK }}
@@ -2053,11 +2071,11 @@ jobs:
                   for entry in group.get("attachments",[]):
                       name=str(entry.get("suggestedHumanReadableName",""))
                       filename=str(entry.get("exportedFileName",""))
-                      if not name.startswith("Dashboard audit finding") or not filename or pathlib.Path(filename).name!=filename: continue
+                      if not (name.startswith("Dashboard audit finding") or re.match(r"^AuditFinding-Audit(?:Standard|Large)(?:Character|Training|Missions|Analytics|Profile)-[0-9]+",name)) or not filename or pathlib.Path(filename).name!=filename: continue
                       item=attachments/filename
                       if item.is_file() and not item.is_symlink() and item.stat().st_size<32768:
                           payload=item.read_text(errors="replace")
-                          add("Dashboard audit attachment: "+payload[:12000])
+                          add("Accessibility audit attachment: "+payload[:12000])
           for case in failed:
               for mode in ("test-details","activities"):
                   detail=get(mode,case)
