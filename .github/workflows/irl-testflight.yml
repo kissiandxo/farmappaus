@@ -774,7 +774,7 @@ jobs:
             } catch(err) { console.log('Review submission stopped. '+err.message); process.exit(1); }
           }
           const advancedTestNotes=Number(e.BUILD_NUMBER)>=6
-            ? 'Open Analytics and log an energy drink using its label. Try multiple servings, a drink with no caffeine value, and editing or deleting an entry. Check the daily caffeine total and history. In the character studio, use face and physique photos, fit and save the character, rotate it and highlight muscles. Both journals and character photos stay on the device.'
+            ? 'Open Analytics and log an energy drink using its label. Try multiple servings, a drink with no caffeine value, and editing or deleting an entry. Check the daily caffeine total and history. Log water and check your hydration reward and XP receipt. In the character studio, use face and physique photos, fit and save the character, rotate it and highlight muscles. Both journals and character photos stay on the device.'
             : Number(e.BUILD_NUMBER)>=5
             ? 'Create a photo avatar from the character muscle map. Choose a face photo and a physique photo, review the likeness and shape, then save. Rotate to view the side and back. Select different muscle groups to check the outlines and highlights. Reopen the app to check persistence, then remove the avatar. Processing takes place on the iPhone.'
             : 'Log a working set and finish the workout to bank 5 XP. Beat a previous strength record to earn a 20 XP bonus. Check the itemized workout receipt. If a set has inconsistent numbers, try the correction prompt. Rotate your character and compare earned appearances. Under Training, open Lift leaderboards to preview a private submission. Under Analytics, open Macros to review a food photo and portion. Tracking reminders are optional.';
@@ -1550,6 +1550,10 @@ jobs:
               selection+=(-only-testing:ProjectIRLUITests/EnergyDrinkJourneyTests/testLogEditAndDeleteCaffeineFromLabels -only-testing:ProjectIRLTests/EnergyDrinkPersistenceTests)
               export IRL_INCLUDE_ENERGY=1
             fi
+            if [[ -f UITests/WaterXPJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/WaterXPJourneyTests)
+              export IRL_INCLUDE_WATER=1
+            fi
           elif [[ "$IRL_TEST_MODE" == 'store-dashboard' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/CharacterJourneyTests/testDashboardAccessibilityAudit)
           elif [[ "$IRL_TEST_MODE" == 'store-journey' ]]; then
@@ -1609,6 +1613,8 @@ jobs:
               expected={"EnergyDrinkJourneyTests","EnergyDrinkPersistenceTests"}
               missing=expected-suites
               if missing: print("Missing passing energy drink suites:",", ".join(sorted(missing))); sys.exit(1)
+          if os.environ.get("IRL_INCLUDE_WATER")=="1" and "WaterXPJourneyTests" not in suites:
+              print("Missing passing water XP journey"); sys.exit(1)
           PYRESULT
           elif [[ "$IRL_TEST_MODE" == 'avatar-test' ]]; then native=1
           fi
