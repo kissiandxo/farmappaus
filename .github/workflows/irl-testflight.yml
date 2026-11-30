@@ -2407,7 +2407,8 @@ jobs:
             selection=(-only-testing:ProjectIRLTests/PhotoAvatarRenderTests/testRenderCharacterTurntable
                        -only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests/testPickBothReferencesSaveEditCancelAndDelete
                        -only-testing:ProjectIRLUITests/PhotoAvatarJourneyTests/testCorrectEyeAndMouthAlignmentCancelThenApplyOnTheActualPhoto
-                       -only-testing:ProjectIRLUITests/CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending)
+                       -only-testing:ProjectIRLUITests/CollectorTurntableJourneyTests/testPreparePreviewAndOpenSystemShareWithoutSending
+                       -only-testing:ProjectIRLUITests/MuscleHistoryJourneyTests/testSelectChestOpenItsTrainingHistoryAndVisitAContributingWorkout)
           fi
           early="$RUNNER_TEMP/irl-early-audit"
           if [[ "$IRL_TEST_MODE" == 'experience-audit' && -d "$early/tests.xcresult" && -f "$early/exit-status" ]]; then
@@ -2512,8 +2513,8 @@ jobs:
               if os.environ.get("IRL_ONBOARDING_FIGURE_TESTS")=="1": expected.add("OnboardingFigureJourneyTests")
               if os.environ.get("IRL_HERO_TESTS")=="1": expected.update({"CharacterHeroLayoutTests","CharacterHeroJourneyTests","StoreFeatureJourneyTests"})
               if sys.argv[2]=="avatar-test" and os.environ.get("IRL_AVATAR_SCOPE")=="recheck":
-                  expected={"PhotoAvatarRenderTests","PhotoAvatarJourneyTests","CollectorTurntableJourneyTests"}
-                  if counts["Passed"] != 4: sys.exit(1)
+                  expected={"PhotoAvatarRenderTests","PhotoAvatarJourneyTests","CollectorTurntableJourneyTests","MuscleHistoryJourneyTests"}
+                  if counts["Passed"] != 5: sys.exit(1)
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
