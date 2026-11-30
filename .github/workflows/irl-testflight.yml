@@ -1526,6 +1526,8 @@ jobs:
             touch -t 201409180930 NativeTests/AvatarReferenceBody.jpg
             xcrun simctl addmedia "$device" NativeTests/AvatarReferenceFace.jpg
             xcrun simctl addmedia "$device" NativeTests/AvatarReferenceBody.jpg
+            touch -t 201606111200 NativeTests/AvatarReferenceNoPose.jpg
+            xcrun simctl addmedia "$device" NativeTests/AvatarReferenceNoPose.jpg
             export TEST_RUNNER_TRAIN4XP_PHOTO_FIXTURES=1
           fi
           domain=0
