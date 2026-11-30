@@ -556,6 +556,12 @@ jobs:
               } while(cursor);
               return rows;
             };
+            if (e.IRL_MARKETING_VERSION==='1.0') {
+              const attrs={whatsNew:'Rotate the character on the dashboard and muscle map, choose a body appearance, and tap a muscle. In Analytics → Macros, take or choose a food photo, check the suggested ingredients and portions, then save a meal. In Profile, opt in to a workout, macro or recovery reminder and check that tapping it opens the right log.'};
+              const loc=(await all('builds/'+valid.id+'/betaBuildLocalizations')).find(l=>l.attributes.locale==='en-AU');
+              if (loc && loc.attributes.whatsNew!==attrs.whatsNew) await api('betaBuildLocalizations/'+loc.id,{},'PATCH',{type:'betaBuildLocalizations',id:loc.id,attributes:attrs});
+              if (!loc) await api('betaBuildLocalizations',{},'POST',{type:'betaBuildLocalizations',attributes:{locale:'en-AU',...attrs},relationships:{build:{data:{type:'builds',id:valid.id}}}});
+            }
             const groups=await all('apps/'+e.APP_ID+'/betaGroups',{'fields[betaGroups]':'name,isInternalGroup'});
             const group=groups.find(g=>g.attributes.isInternalGroup && g.attributes.name==='IRL Internal');
             if (!group) throw Error('Verified IRL internal group unavailable.');
