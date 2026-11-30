@@ -2225,6 +2225,10 @@ jobs:
           elif [[ "$IRL_TEST_MODE" == 'action-check' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtStandardWidth
                         -only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourAtAccessibilitySize)
+            if [[ -f UITests/EditionArchiveJourneyTests.swift ]]; then
+              selection+=(-only-testing:ProjectIRLUITests/EditionArchiveJourneyTests/testWaterLevelUpOpensTheNewEditionAndItsActualReceipt)
+              export IRL_EARNED_EDITION_ACTION=1
+            fi
           elif [[ "$IRL_TEST_MODE" == 'compact-audit' ]]; then
             selection+=(-only-testing:ProjectIRLUITests/FirstHourJourneyTests/testFirstHourOnNarrowiPhone)
           elif [[ "$IRL_TEST_MODE" == 'experience-audit' ]]; then
@@ -2504,7 +2508,10 @@ jobs:
               missing=expected-suites
               if missing: print("Missing passing avatar suites:",", ".join(sorted(missing)))
               sys.exit(1 if missing or sum(counts.values())!=counts["Passed"] else 0)
-          if sys.argv[2]=="action-check" and (counts["Passed"]!=2 or sum(counts.values())!=2 or suites!={"FirstHourJourneyTests"}): sys.exit(1)
+          if sys.argv[2]=="action-check":
+              expected={"FirstHourJourneyTests"}
+              if os.environ.get("IRL_EARNED_EDITION_ACTION")=="1": expected.add("EditionArchiveJourneyTests")
+              if counts["Passed"]!=len(expected)+1 or sum(counts.values())!=counts["Passed"] or expected-suites: sys.exit(1)
           if sys.argv[2]=="privacy-test":
               expected={"ProgressPhotoTests","PhotoAvatarVaultTests","CollectorTurntableTests","RoutineFileNativeTests",
                         "WorkoutCardHandoffNativeTests","FitnessFileHandoffNativeTests","HealthForegroundRefreshTests"}
