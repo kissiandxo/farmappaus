@@ -1,0 +1,103 @@
+name: CycleTracker TestFlight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cycletracker-testflight
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'kissiandxo/farmappaus' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      CYCLE_TEAM_ID: ${{ vars.IRL_TEAM_ID }}
+      ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+    steps:
+      - name: Check out the private CycleTracker source
+        shell: bash
+        env:
+          SOURCE_KEY: ${{ secrets.CYCLETRACKER_SOURCE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$SOURCE_KEY" ]]; then
+            echo 'Missing Farm Direct Actions secret CYCLETRACKER_SOURCE_SSH_KEY.' >&2
+            exit 1
+          fi
+          key_path="$RUNNER_TEMP/cycletracker_source_key"
+          known_hosts="$RUNNER_TEMP/cycletracker_known_hosts"
+          trap 'rm -f "$key_path" "$known_hosts"' EXIT
+          printf '%s\n' "$SOURCE_KEY" > "$key_path"
+          unset SOURCE_KEY
+          curl --fail --silent --show-error https://api.github.com/meta \
+            | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key_path -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
+          git clone --depth 1 --single-branch --branch main \
+            git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
+
+      - name: Verify the app and build an unsigned Release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          cd "$RUNNER_TEMP/cycletracker-source"
+          ./scripts/check-apple.sh
+
+      - name: Sign, upload and verify TestFlight processing
+        shell: bash
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$CYCLE_TEAM_ID" || -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" || -z "$ASC_KEY_P8" ]]; then
+            echo 'Farm Direct App Store Connect signing settings are incomplete.' >&2
+            exit 1
+          fi
+
+          source_dir="$RUNNER_TEMP/cycletracker-source"
+          release_dir="$(mktemp -d "$RUNNER_TEMP/cycletracker-signing.XXXXXX")"
+          keychain="$release_dir/signing.keychain-db"
+          default_keychain="$(security default-keychain -d user | sed -E 's/^[[:space:]]*"//; s/"$//')"
+          search_list=()
+          while IFS= read -r entry; do
+            search_list+=("$entry")
+          done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//')
+
+          cleanup() {
+            security default-keychain -d user -s "$default_keychain" || true
+            security list-keychains -d user -s "${search_list[@]}" || true
+            security delete-keychain "$keychain" 2>/dev/null || true
+            find "$release_dir" -depth -delete
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+
+          export ASC_KEY_PATH="$release_dir/AuthKey.p8"
+          export ASC_ENV_FILE="$release_dir/appstoreconnect.env"
+          printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH"
+          unset ASC_KEY_P8
+          openssl pkey -in "$ASC_KEY_PATH" -noout </dev/null
+          printf 'ASC_KEY_ID=%q\nASC_ISSUER_ID=%q\nASC_KEY_PATH=%q\n' \
+            "$ASC_KEY_ID" "$ASC_ISSUER_ID" "$ASC_KEY_PATH" > "$ASC_ENV_FILE"
+
+          keychain_password="$(openssl rand -hex 32)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" "${search_list[@]}"
+          security default-keychain -d user -s "$keychain"
+          unset keychain_password
+
+          export CYCLE_BUNDLE_ID="$(awk '$1 == "CYCLE_BUNDLE_ID" && $2 == "=" {print $3}' "$source_dir/Config/App.xcconfig")"
+          export CODEX_TESTFLIGHT_SCRIPT="$source_dir/scripts/vendor/build_testflight_api.sh"
+          cd "$source_dir"
+          ./scripts/testflight.sh
