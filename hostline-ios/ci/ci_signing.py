@@ -4,13 +4,21 @@
                                 find or create the bundle's App Store profile for it, and write
                                 <outdir>/dist.p12 and <outdir>/app.mobileprovision
   list                          list the team's distribution certificates (read-only)
+  check                         say whether this repo's key opens the stored identity, and print
+                                this repo's handoff public key (read-only)
+  share                         for each ci-signing/recipients/<name>.pub, encrypt the stored
+                                identity to that public key as ci-signing/handoff/<name>.handoff
+                                (read-only on Apple's side; creates nothing)
 
 Where the identity lives, in order:
   1. secrets DIST_P12_B64 + DIST_P12_PASSWORD, when a person has added them;
   2. ci-signing/apple-distribution.sealed in this repo: the .p12 and its password, encrypted
      with AES-GCM under a key derived from the App Store Connect API key (KEY_PATH). Anyone able
      to open it already holds that API key, which can create certificates anyway.
-A certificate is created only when neither exists or the stored one is no longer valid; the
+  3. ci-signing/apple-distribution.handoff: the same identity, encrypted by another pipeline on
+     the team (`share`) to this repo's X25519 handoff key, which is derived from this repo's App
+     Store Connect key. This lets two repos with different API keys sign with ONE certificate.
+A certificate is created only when none of these exists or the stored one is no longer valid; the
 workflow then commits the new sealed file. This script never revokes or deletes a certificate
 or a profile.
 
@@ -29,6 +37,7 @@ from cryptography.x509.oid import NameOID
 
 API = "https://api.appstoreconnect.apple.com"
 SEALED = os.environ.get("SEALED_PATH", "ci-signing/apple-distribution.sealed")
+HANDOFF = os.environ.get("HANDOFF_PATH", "ci-signing/apple-distribution.handoff")
 
 
 def token():
@@ -59,10 +68,65 @@ def call(method, path, body=None, soft=False):
 
 
 def seal_key():
+    return hmac.new(_asc_scalar(), b"visera-ci-apple-distribution-v1", hashlib.sha256).digest()
+
+
+def _asc_scalar():
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
     k = load_pem_private_key(open(os.environ["KEY_PATH"], "rb").read(), None)
-    raw = k.private_numbers().private_value.to_bytes(32, "big")
-    return hmac.new(raw, b"visera-ci-apple-distribution-v1", hashlib.sha256).digest()
+    return k.private_numbers().private_value.to_bytes(32, "big")
+
+
+def handoff_private():
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    return X25519PrivateKey.from_private_bytes(hmac.new(_asc_scalar(), b"visera-ci-handoff-x25519-v1", hashlib.sha256).digest())
+
+
+def _raw_pub(pub):
+    return pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def handoff_pubkey():
+    return base64.b64encode(_raw_pub(handoff_private().public_key())).decode()
+
+
+def _handoff_key(shared, eph_pub, rcpt_pub):
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    return HKDF(hashes.SHA256(), 32, salt=eph_pub + rcpt_pub, info=b"visera-ci-handoff-v1").derive(shared)
+
+
+def seal_for(payload, rcpt_b64):
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+    rcpt_pub = base64.b64decode(rcpt_b64.strip())
+    eph = X25519PrivateKey.generate()
+    eph_pub = _raw_pub(eph.public_key())
+    key = _handoff_key(eph.exchange(X25519PublicKey.from_public_bytes(rcpt_pub)), eph_pub, rcpt_pub)
+    nonce = secrets.token_bytes(12)
+    ct = AESGCM(key).encrypt(nonce, json.dumps(payload).encode(), b"h1")
+    return "h1:" + base64.b64encode(eph_pub + nonce + ct).decode() + "\n"
+
+
+def open_handoff(text):
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+    if not text.startswith("h1:"):
+        raise ValueError("unknown handoff format")
+    blob = base64.b64decode(text[3:].strip())
+    eph_pub, nonce, ct = blob[:32], blob[32:44], blob[44:]
+    priv = handoff_private()
+    key = _handoff_key(priv.exchange(X25519PublicKey.from_public_bytes(eph_pub)), eph_pub, _raw_pub(priv.public_key()))
+    return json.loads(AESGCM(key).decrypt(nonce, ct, b"h1"))
+
+
+def stored_identity():
+    """(payload or None, problem or None) from the sealed file or a handoff. Creates nothing."""
+    problems = []
+    for path, opener in ((SEALED, unseal), (HANDOFF, open_handoff)):
+        if os.path.exists(path):
+            try:
+                return opener(open(path).read()), None
+            except Exception as e:
+                problems.append(f"{path} ({type(e).__name__})")
+    return None, ("; ".join(problems) or None)
 
 
 def key_fingerprint():
@@ -152,13 +216,13 @@ def identity():
         if cid and still_valid(cid):
             return {"cert_id": cid, "p12_b64": os.environ["DIST_P12_B64"], "p12_password": os.environ["DIST_P12_PASSWORD"]}, "secret"
         print("::warning::The DIST_P12_B64 secret's certificate is not a valid distribution certificate any more; ignoring it.")
-    if os.path.exists(SEALED):
-        try:
-            payload = unseal(open(SEALED).read())
-        except Exception as e:
-            print(f"::error::{SEALED} cannot be opened with this repo's App Store Connect key ({type(e).__name__}). "
-                  f"Key fingerprint here: {key_fingerprint()}. Nothing was created.")
-            sys.exit(1)
+    payload, problem = stored_identity()
+    if payload is None and problem:
+        print(f"::error::The stored signing identity cannot be opened with this repo's App Store Connect key: {problem}. "
+              f"Key fingerprint here: {key_fingerprint()}; handoff public key: {handoff_pubkey()}. "
+              f"Have the pipeline that holds the certificate run `ci_signing.py share` for this key. Nothing was created.")
+        sys.exit(1)
+    if payload is not None:
         if still_valid(payload["cert_id"]):
             return payload, "reused"
         print(f"::warning::The stored certificate {payload['cert_id']} was revoked or is about to expire; creating its replacement.")
@@ -230,9 +294,50 @@ def ensure(bundle_id, outdir):
     output("sealed", source)
 
 
+def check():
+    print(f"App Store Connect key fingerprint: {key_fingerprint()}")
+    print(f"Handoff public key (safe to share): {handoff_pubkey()}")
+    payload, problem = stored_identity()
+    if payload is None:
+        if problem:
+            print(f"::warning::Stored identity does not open with this key: {problem}. An upload would stop without creating anything.")
+        else:
+            print(f"No stored identity here; the first upload would create one certificate.")
+        return
+    ok = still_valid(payload["cert_id"])
+    print(f"Stored identity opens: certificate {payload['cert_id']}, {'valid' if ok else 'NOT valid'}; uploads will reuse it.")
+
+
+def share(recipients="ci-signing/recipients", outdir="ci-signing/handoff"):
+    payload, problem = stored_identity()
+    if payload is None:
+        print(f"::error::No stored identity this key can open ({problem or 'none here'}). Nothing shared.")
+        sys.exit(1)
+    if not still_valid(payload["cert_id"]):
+        print(f"::error::The stored certificate {payload['cert_id']} is not valid any more. Nothing shared.")
+        sys.exit(1)
+    os.makedirs(outdir, exist_ok=True)
+    names = sorted(n for n in os.listdir(recipients) if n.endswith(".pub")) if os.path.isdir(recipients) else []
+    for n in names:
+        pub = open(os.path.join(recipients, n)).read().strip()
+        if len(base64.b64decode(pub)) != 32:
+            print(f"::warning::{n} is not an X25519 public key; skipped.")
+            continue
+        out = os.path.join(outdir, n[:-4] + ".handoff")
+        with open(out, "w") as f:
+            f.write(seal_for(payload, pub))
+        print(f"Shared certificate {payload['cert_id']} with {n[:-4]} -> {out}")
+    if not names:
+        print(f"No recipients in {recipients}.")
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "list":
         list_certs()
+    elif len(sys.argv) >= 2 and sys.argv[1] == "check":
+        check()
+    elif len(sys.argv) >= 2 and sys.argv[1] == "share":
+        share()
     elif len(sys.argv) == 4 and sys.argv[1] == "ensure":
         ensure(sys.argv[2], sys.argv[3])
     else:

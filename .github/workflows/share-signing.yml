@@ -1,0 +1,41 @@
+name: Share signing certificate
+# Encrypts the team's one CI Apple Distribution certificate to each public key in
+# ci-signing/recipients/ (another repo's handoff key), so pipelines with a different
+# App Store Connect key sign with the same certificate instead of creating another.
+# Creates and revokes nothing at Apple.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/hostline-testflight]
+    paths: ['ci-signing/recipients/**', .github/workflows/share-signing.yml]
+permissions:
+  contents: write
+jobs:
+  share:
+    runs-on: ubuntu-latest
+    env:
+      ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Encrypt the certificate for each recipient
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          python3 -m pip install --quiet pyjwt cryptography
+          python3 hostline-ios/ci/ci_signing.py share
+          rm -f "$KEY_PATH"
+      - name: Commit the handoff files
+        run: |
+          set -e
+          git add ci-signing/handoff
+          if git diff --cached --quiet; then echo "Nothing new to share."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Share the CI signing certificate with ci-signing/recipients (encrypted)"
+          for i in 1 2 3; do git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0; git pull --rebase --autostash origin "${GITHUB_REF_NAME}"; done
+          exit 1
