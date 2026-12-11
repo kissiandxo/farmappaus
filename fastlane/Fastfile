@@ -2,16 +2,6 @@
 # Used by .github/workflows/testflight.yml. No Mac or Expo account needed.
 default_platform(:ios)
 
-def revoke_certificates(ids)
-  return if ids.empty?
-  Spaceship::ConnectAPI::Certificate.all.select { |c| ids.include?(c.id) }.each do |cert|
-    UI.message("Revoking CI distribution certificate #{cert.id}")
-    cert.delete!
-  end
-rescue StandardError => e
-  UI.important("Could not revoke certificates #{ids.join(", ")}: #{e.message}")
-end
-
 platform :ios do
   lane :beta do
     setup_ci # temporary keychain on the CI machine
@@ -25,23 +15,28 @@ platform :ios do
       is_key_content_base64: !key.include?("BEGIN PRIVATE KEY")
     )
 
-    # Distribution certificate + App Store provisioning profile, via the API key.
-    # Apple allows only a couple of distribution certificates, and a fresh CI machine can never
-    # reuse one (its private key is gone with the old machine). So: clear out certificates left
-    # behind by earlier CI runs, make a new one for this run, and revoke it again when the run ends.
-    # Builds already uploaded keep working: Apple re-signs TestFlight and App Store builds.
-
-    created_cert = nil
+    # Signing reuses the team's ONE shared Apple Distribution certificate and the existing
+    # App Store profile. This lane must NEVER create or revoke a certificate: doing that on
+    # every run revoked the shared certificate repeatedly and broke signing for every app.
+    # The certificate (.p12, base64) and its password come from repository secrets.
+    p12 = ENV["DIST_CERT_P12"].to_s
+    UI.user_error!("Set the DIST_CERT_P12 and DIST_CERT_PASSWORD secrets to the shared Apple Distribution certificate. This lane will not create one.") if p12.empty?
+    p12_path = File.expand_path("~/dist_cert.p12")
+    File.binwrite(p12_path, Base64.decode64(p12))
     begin
-      # Put the certificate in setup_ci's temporary keychain (empty password). Without this it
-      # goes to the login keychain, whose password CI doesn't know, and signing can't find it.
-      get_certificates(
-        api_key: api_key,
-        keychain_path: File.expand_path("~/Library/Keychains/fastlane_tmp_keychain-db"),
+      import_certificate(
+        certificate_path: p12_path,
+        certificate_password: ENV.fetch("DIST_CERT_PASSWORD", ""),
+        keychain_name: "fastlane_tmp_keychain",
         keychain_password: ""
       )
-      created_cert = lane_context[SharedValues::CERT_CERTIFICATE_ID]
-      get_provisioning_profile(api_key: api_key, app_identifier: "au.farmdirect.app", force: true)
+    ensure
+      File.delete(p12_path) if File.exist?(p12_path)
+    end
+
+    begin
+      # readonly: download the existing profile only; never create, repair or regenerate.
+      get_provisioning_profile(api_key: api_key, app_identifier: "au.farmdirect.app", readonly: true)
       profile = lane_context[SharedValues::SIGH_NAME]
 
       update_code_signing_settings(
@@ -64,8 +59,6 @@ platform :ios do
       )
 
       upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
-    ensure
-      revoke_certificates([created_cert].compact)
     end
   end
 end

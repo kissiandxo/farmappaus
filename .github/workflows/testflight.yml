@@ -15,8 +15,8 @@ on:
   push:
     branches: ["claude/**", "main"]
 
-# One build at a time: each run needs Apple's single spare distribution-certificate slot.
-# Never cancel a running build, or its temporary certificate would be left behind.
+# One build at a time. Signing reuses the shared distribution certificate from secrets;
+# this workflow never creates or revokes certificates.
 concurrency:
   group: testflight
   cancel-in-progress: false
@@ -31,6 +31,8 @@ jobs:
       ASC_KEY_ID: RLG22BW6CR
       ASC_ISSUER_ID: a8d1088f-f4d4-4d6f-ba48-88aee1bc2623
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      DIST_CERT_P12: ${{ secrets.DIST_CERT_P12 }}
+      DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
       BUILD_NUMBER: ${{ github.run_number }}
       # On a push there are no inputs, so this is empty and the backend guard applies.
       WITH_BACKEND: ${{ inputs.with_backend }}

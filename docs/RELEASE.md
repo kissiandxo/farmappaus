@@ -27,6 +27,7 @@ GitHub → the repository → Settings → Secrets and variables → Actions.
 | Name | Kind | Needed | What it is |
 | --- | --- | --- | --- |
 | `ASC_KEY_P8` | Secret | **Required.** The build stops without it. | The full text of the `.p8` key from step 1.3, or base64 of it. Never paste it into a chat or an email. |
+| `DIST_CERT_P12`, `DIST_CERT_PASSWORD` | Secrets | **Required.** The build stops without them. | Base64 of the team's one shared Apple Distribution certificate (`.p12`) and its password. The build only imports it and downloads the existing App Store profile: it never creates or revokes a certificate, because that breaks signing for every app on the team. |
 | `SUPPORT_EMAIL` | Variable | **Required before App Store submission.** | The contact address shown on the About tab and in the privacy policy. |
 | `OPERATOR_NAME` | Variable | **Required before App Store submission.** | The person or business that runs Farm Direct, shown in the privacy policy's "Who we are". |
 | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Secrets | **Never set these for 1.0.** | They switch on the accounts version (see below). |
