@@ -1,0 +1,116 @@
+name: Hostline TestFlight
+
+# Builds the Hostline iOS app (hostline-ios/) and uploads it to TestFlight,
+# reusing this repo's App Store Connect API key. Runs only on its own branch.
+on:
+  push:
+    branches: [claude/hostline-testflight]
+    paths: ["hostline-ios/**", ".github/workflows/hostline-testflight.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hostline-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    if: github.repository == 'kissiandxo/farmappaus'
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      BUNDLE_ID: com.hostline.app
+      TEAM_ID: ${{ vars.IRL_TEAM_ID }}
+      ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write API key
+        shell: bash
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$TEAM_ID" || -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" || -z "$ASC_KEY_P8" ]]; then
+            echo "::error::Missing IRL_TEAM_ID / IRL_ASC_KEY_ID / IRL_ASC_ISSUER_ID variables or ASC_KEY_P8 secret."
+            exit 1
+          fi
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Check the App Store Connect app record exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install pyjwt cryptography requests
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          import os, time, jwt, requests
+          key = open(f"{os.environ['RUNNER_TEMP']}/AuthKey_{os.environ['ASC_KEY_ID']}.p8").read()
+          tok = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()),
+                            "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                           key, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]})
+          h = {"Authorization": f"Bearer {tok}"}
+          bid = os.environ["BUNDLE_ID"]
+          r = requests.get("https://api.appstoreconnect.apple.com/v1/apps",
+                           params={"filter[bundleId]": bid}, headers=h, timeout=30)
+          r.raise_for_status()
+          apps = r.json()["data"]
+          if apps:
+              print("App record found:", apps[0]["attributes"]["name"], apps[0]["id"])
+              raise SystemExit(0)
+          b = requests.get("https://api.appstoreconnect.apple.com/v1/bundleIds",
+                           params={"filter[identifier]": bid}, headers=h, timeout=30)
+          if b.ok and not [x for x in b.json()["data"] if x["attributes"]["identifier"] == bid]:
+              c = requests.post("https://api.appstoreconnect.apple.com/v1/bundleIds", headers=h, timeout=30,
+                                json={"data": {"type": "bundleIds", "attributes":
+                                      {"identifier": bid, "name": "Hostline", "platform": "IOS"}}})
+              print("Registered bundle ID:", c.status_code)
+          print(f"::error::No App Store Connect app uses {bid}. Create it: App Store Connect > Apps > + > New App, "
+                f"platform iOS, name Hostline, bundle ID {bid}, SKU hostline. Then re-run this workflow.")
+          raise SystemExit(1)
+          PY
+
+      - name: Generate project
+        working-directory: hostline-ios
+        run: |
+          brew install xcodegen
+          xcodegen
+
+      - name: Archive and upload
+        working-directory: hostline-ios
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY"
+                -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -version
+          set +e
+          xcodebuild archive -project Hostline.xcodeproj -scheme Hostline \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Hostline.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" "${AUTH[@]}" > archive.log 2>&1
+          rc=$?; set -e
+          if [[ $rc -ne 0 ]]; then grep -E "error:|rror:" -A3 archive.log | head -80 || tail -80 archive.log; exit $rc; fi
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Hostline.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            "${AUTH[@]}" 2>&1 | tee export.log | tail -40
+          grep -q "EXPORT SUCCEEDED\|Upload succeeded" export.log
+
+      - name: Remove key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
