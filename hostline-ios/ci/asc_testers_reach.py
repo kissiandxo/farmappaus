@@ -178,6 +178,124 @@ def main(bundle_ids):
             ta = t["attributes"]
             print(f"    {mask(ta.get('email'))}: state={ta.get('state')} inviteType={ta.get('inviteType')}")
 
+        if bid in (os.environ.get("PUBLIC_LINK") or "").split():
+            public_link(app, apps, user_by_email)
+
+
+# Test information for apps that get a public link (external testing, after Apple's beta review).
+PUBLIC_TEXTS = {
+    "com.hostline.app": {
+        "description": (
+            "Hostline shows a restaurant's floor live: who is waiting and for how long, which tables "
+            "are free, and an alert before a guest walks out. Tap 'Try the demo' on the first screen to "
+            "see a sample restaurant with invented data, or connect to the Hostline box in your venue."),
+        "whats_new": "Tap 'Try the demo' and check the wait list, the tables and the walk-out alerts. Send feedback from TestFlight.",
+        "notes": (
+            "No account or hardware is needed for review: on the first screen tap 'Try the demo'. The app then "
+            "shows a sample restaurant with invented data that changes every few minutes. In real use it connects "
+            "to the Hostline box on the restaurant's own network, which reviewers cannot reach. Hostline only "
+            "receives counts and wait times, never video, photos or faces."),
+        "privacy_url": "https://visera-vision.vercel.app/#privacy",
+        "marketing_url": "https://visera-vision.vercel.app",
+    },
+}
+PUBLIC_GROUP = "Public link"
+
+
+def public_link(app, apps, user_by_email):
+    """External group with a public link holding the newest build, submitted for beta review once."""
+    bid, app_id = app["attributes"]["bundleId"], app["id"]
+    texts = PUBLIC_TEXTS.get(bid)
+    if not texts:
+        print(f"::warning::No public-link texts for {bid}; skipped.")
+        return
+    locale = app["attributes"].get("primaryLocale") or "en-AU"
+    owner = next((u for u in user_by_email.values() if "ACCOUNT_HOLDER" in u["attributes"].get("roles", [])), None)
+    oa = (owner or {}).get("attributes", {})
+    owner_email = oa.get("username") or ""
+
+    # Test information: description, feedback email, privacy policy and marketing URLs.
+    locs = (call("GET", f"/v1/apps/{app_id}/betaAppLocalizations?limit=20", soft=True) or {"data": []})["data"]
+    mine = next((l for l in locs if l["attributes"].get("locale") == locale), locs[0] if locs else None)
+    have = (mine or {}).get("attributes", {})
+    attrs = {"description": texts["description"], "feedbackEmail": have.get("feedbackEmail") or owner_email or None,
+             "privacyPolicyUrl": have.get("privacyPolicyUrl") or texts["privacy_url"],
+             "marketingUrl": have.get("marketingUrl") or texts["marketing_url"]}
+    attrs = {k: v for k, v in attrs.items() if v}
+    if mine:
+        call("PATCH", f"/v1/betaAppLocalizations/{mine['id']}", {"data": {"type": "betaAppLocalizations",
+             "id": mine["id"], "attributes": attrs}}, soft=True)
+    else:
+        call("POST", "/v1/betaAppLocalizations", {"data": {"type": "betaAppLocalizations",
+             "attributes": {"locale": locale, **attrs},
+             "relationships": {"app": {"data": {"type": "apps", "id": app_id}}}}}, soft=True)
+    print(f"  test information ({locale}): description, feedback email {mask(attrs.get('feedbackEmail'))}, "
+          f"privacy policy {'set' if attrs.get('privacyPolicyUrl') else 'MISSING'}")
+
+    # Beta review contact: keep what is there, otherwise copy from another app on the team.
+    detail = call("GET", f"/v1/apps/{app_id}/betaAppReviewDetail")["data"]
+    da = detail["attributes"]
+    keys = ("contactFirstName", "contactLastName", "contactPhone", "contactEmail")
+    contact = {k: da.get(k) for k in keys}
+    if not all(contact.values()):
+        for o in apps:
+            if o["id"] == app_id:
+                continue
+            od = ((call("GET", f"/v1/apps/{o['id']}/betaAppReviewDetail", soft=True) or {}).get("data") or {}).get("attributes", {})
+            if od.get("contactPhone"):
+                for k in keys:
+                    contact[k] = contact[k] or od.get(k)
+                print(f"  review contact copied from another app on the team")
+                break
+    contact["contactEmail"] = contact["contactEmail"] or owner_email
+    contact["contactFirstName"] = contact["contactFirstName"] or oa.get("firstName")
+    contact["contactLastName"] = contact["contactLastName"] or oa.get("lastName")
+    patch = {k: v for k, v in contact.items() if v}
+    patch.update({"demoAccountRequired": False, "notes": texts["notes"]})
+    call("PATCH", f"/v1/betaAppReviewDetails/{detail['id']}", {"data": {"type": "betaAppReviewDetails",
+         "id": detail["id"], "attributes": patch}}, soft=True)
+    missing = [k for k in keys if not patch.get(k)]
+    print(f"  review contact: " + ("complete" if not missing else f"MISSING {', '.join(missing)}"))
+
+    # Newest processed build, its What to Test, the group and the review submission.
+    builds = call("GET", f"/v1/builds?filter[app]={app_id}&filter[processingState]=VALID&sort=-uploadedDate&limit=1")["data"]
+    if not builds:
+        print("::error::No processed build to share.")
+        return
+    build = builds[0]
+    blocs = (call("GET", f"/v1/builds/{build['id']}/betaBuildLocalizations?limit=20", soft=True) or {"data": []})["data"]
+    bl = next((l for l in blocs if l["attributes"].get("locale") == locale), None)
+    if bl:
+        call("PATCH", f"/v1/betaBuildLocalizations/{bl['id']}", {"data": {"type": "betaBuildLocalizations",
+             "id": bl["id"], "attributes": {"whatsNew": texts["whats_new"]}}}, soft=True)
+    else:
+        call("POST", "/v1/betaBuildLocalizations", {"data": {"type": "betaBuildLocalizations",
+             "attributes": {"locale": locale, "whatsNew": texts["whats_new"]},
+             "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}}}}, soft=True)
+
+    groups = (call("GET", f"/v1/apps/{app_id}/betaGroups?limit=50", soft=True) or {"data": []})["data"]
+    group = next((g for g in groups if g["attributes"]["name"] == PUBLIC_GROUP), None)
+    if not group:
+        group = call("POST", "/v1/betaGroups", {"data": {"type": "betaGroups", "attributes": {
+            "name": PUBLIC_GROUP, "publicLinkEnabled": True, "publicLinkLimitEnabled": True, "publicLinkLimit": 25,
+            "feedbackEnabled": True}, "relationships": {"app": {"data": {"type": "apps", "id": app_id}}}}})["data"]
+        print(f"  -> created external group '{PUBLIC_GROUP}' with a public link (limit 25 testers)")
+    elif not group["attributes"].get("publicLinkEnabled"):
+        group = call("PATCH", f"/v1/betaGroups/{group['id']}", {"data": {"type": "betaGroups", "id": group["id"],
+                     "attributes": {"publicLinkEnabled": True}}})["data"]
+    call("POST", f"/v1/betaGroups/{group['id']}/relationships/builds", {"data": [{"type": "builds", "id": build["id"]}]}, soft=True)
+
+    sub = call("GET", f"/v1/betaAppReviewSubmissions?filter[build]={build['id']}&limit=1", soft=True) or {"data": []}
+    state = sub["data"][0]["attributes"].get("betaReviewState") if sub["data"] else None
+    if state is None:
+        r = call("POST", "/v1/betaAppReviewSubmissions", {"data": {"type": "betaAppReviewSubmissions",
+                 "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}}}}, soft=True)
+        state = ((r or {}).get("data") or {}).get("attributes", {}).get("betaReviewState") or (
+            "submission refused (see warning)" if r is None else "submitted")
+    print(f"  build {build['attributes'].get('version')}: beta review {state}")
+    link = call("GET", f"/v1/betaGroups/{group['id']}")["data"]["attributes"].get("publicLink")
+    print(f"  PUBLIC LINK: {link or '(Apple shows it once the build passes beta review)'}")
+
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

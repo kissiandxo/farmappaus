@@ -14,6 +14,10 @@ jobs:
       ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
       REFERENCE_APP: Farm Direct
+      # Apps that also get an external "Public link" group (submitted to Apple's beta review once),
+      # so they can be installed from a link when invitation emails do not arrive.
+      # Off until the owner approves sending Hostline to Apple's beta review; then set: com.hostline.app
+      PUBLIC_LINK: ''
     steps:
       - uses: actions/checkout@v4
       - name: Testers for Hostline and Visera Agent
