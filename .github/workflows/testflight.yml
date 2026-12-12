@@ -31,8 +31,6 @@ jobs:
       ASC_KEY_ID: RLG22BW6CR
       ASC_ISSUER_ID: a8d1088f-f4d4-4d6f-ba48-88aee1bc2623
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      DIST_CERT_P12: ${{ secrets.DIST_CERT_P12 }}
-      DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
       BUILD_NUMBER: ${{ github.run_number }}
       # On a push there are no inputs, so this is empty and the backend guard applies.
       WITH_BACKEND: ${{ inputs.with_backend }}
@@ -90,5 +88,20 @@ jobs:
         run: npx expo prebuild --platform ios --clean --no-install
       - name: Install CocoaPods
         run: cd ios && pod install
+      - name: Load the shared Apple Distribution certificate (never creates or revokes one)
+        env:
+          SECRET_P12: ${{ secrets.DIST_CERT_P12 }}
+          SECRET_PW: ${{ secrets.DIST_CERT_PASSWORD }}
+        run: |
+          if [ -n "$SECRET_P12" ]; then
+            echo "::add-mask::$SECRET_PW"
+            { echo "DIST_CERT_P12<<EOF_P12"; echo "$SECRET_P12"; echo "EOF_P12"; echo "DIST_CERT_PASSWORD<<EOF_PW"; echo "$SECRET_PW"; echo "EOF_PW"; } >> "$GITHUB_ENV"
+            exit 0
+          fi
+          KEY_PATH="$RUNNER_TEMP/asc.p8"
+          if printf '%s' "$ASC_KEY_P8" | grep -q "BEGIN PRIVATE KEY"; then printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"; else printf '%s' "$ASC_KEY_P8" | base64 --decode > "$KEY_PATH"; fi
+          python3 -m pip install --quiet --break-system-packages cryptography 2>/dev/null || python3 -m pip install --quiet cryptography
+          KEY_PATH="$KEY_PATH" python3 scripts/unseal-signing.py
+          rm -f "$KEY_PATH"
       - name: Build, sign and upload to TestFlight
         run: fastlane ios beta
