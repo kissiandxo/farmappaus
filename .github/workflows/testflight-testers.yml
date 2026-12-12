@@ -1,0 +1,29 @@
+name: TestFlight testers
+# Adds the Apple ID that already sees Farm Direct in TestFlight to Hostline and
+# Visera Agent (internal group with every build) and sends the invitations.
+# Reports build processing and export compliance. Changes no certificate or signing.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/hostline-testflight]
+    paths: [hostline-ios/ci/asc_testers_reach.py, .github/workflows/testflight-testers.yml]
+jobs:
+  testers:
+    runs-on: ubuntu-latest
+    env:
+      ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+      REFERENCE_APP: Farm Direct
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testers for Hostline and Visera Agent
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          python3 -m pip install --quiet pyjwt cryptography
+          python3 hostline-ios/ci/asc_testers_reach.py com.hostline.app com.visera.vision.agent
+          rm -f "$KEY_PATH"
