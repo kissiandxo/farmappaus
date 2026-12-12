@@ -70,6 +70,11 @@ def group_testers(group_id):
 def main(bundle_ids):
     apps = call("GET", "/v1/apps?limit=200")["data"]
     print(f"This key sees {len(apps)} apps.")
+    # Only this family's apps (their names and bundle IDs are already in public code).
+    for a in apps:
+        aa = a["attributes"]
+        if any(w in f"{aa.get('name')} {aa.get('bundleId')}".lower() for w in ("visera", "hostline", "vision")):
+            print(f"  {aa.get('name')} ({aa.get('bundleId')}) sku={aa.get('sku')}")
 
     users = call("GET", "/v1/users?limit=200")["data"]
     user_by_email = {(u["attributes"].get("username") or "").lower(): u for u in users}
@@ -168,6 +173,9 @@ def main(bundle_ids):
                     continue
                 tester = r["data"]
                 print(f"  -> added {mask(email)} to '{gname}'")
+            if os.environ.get("RESEND_INVITES", "1") != "1" and email in in_group:
+                print(f"  {mask(email)} is already in '{gname}' (invitation not re-sent)")
+                continue
             inv = call("POST", "/v1/betaTesterInvitations", {"data": {"type": "betaTesterInvitations",
                 "relationships": {"app": {"data": {"type": "apps", "id": app_id}},
                                   "betaTester": {"data": {"type": "betaTesters", "id": tester["id"]}}}}}, soft=True)

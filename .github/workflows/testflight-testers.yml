@@ -18,6 +18,8 @@ jobs:
       # so they can be installed from a link when invitation emails do not arrive.
       # Off until the owner approves sending Hostline to Apple's beta review; then set: com.hostline.app
       PUBLIC_LINK: ''
+      # Invitations were sent on 12 Dec; do not email them again on every run.
+      RESEND_INVITES: '0'
     steps:
       - uses: actions/checkout@v4
       - name: Testers for Hostline and Visera Agent
