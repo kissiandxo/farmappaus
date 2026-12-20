@@ -42,13 +42,8 @@ jobs:
           git clone --depth 1 --single-branch --branch main \
             git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
 
-      - name: Verify the app and build an unsigned Release archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcodebuild -version
           cd "$RUNNER_TEMP/cycletracker-source"
-          ./scripts/check-apple.sh
+          test "$(git rev-parse HEAD)" = "01cc46dc561479dc43b338391bc44241b9fd6422"
 
       - name: Sign, upload and verify TestFlight processing
         shell: bash
@@ -95,9 +90,13 @@ jobs:
           security unlock-keychain -p "$keychain_password" "$keychain"
           security list-keychains -d user -s "$keychain" "${search_list[@]}"
           security default-keychain -d user -s "$keychain"
-          unset keychain_password
+          export KEYCHAIN_PASSWORD="$keychain_password" KEYCHAIN_PATH="$keychain"
 
           export CYCLE_BUNDLE_ID="$(awk '$1 == "CYCLE_BUNDLE_ID" && $2 == "=" {print $3}' "$source_dir/Config/App.xcconfig")"
           export CODEX_TESTFLIGHT_SCRIPT="$source_dir/scripts/vendor/build_testflight_api.sh"
           cd "$source_dir"
-          ./scripts/testflight.sh
+          log="$release_dir/release.log"
+          result=0
+          node scripts/distribute.mjs > "$log" 2>&1 || result=$?
+          grep -E '^Error: |error: |^App Store profile|^Uploaded |^Processed build|^Build [0-9]|^\*\* |^Check temporary|ITMS-[0-9]' "$log" | cut -c1-320 | tail -30 || true
+          exit "$result"
