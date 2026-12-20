@@ -24,6 +24,7 @@ jobs:
         shell: bash
         env:
           SOURCE_KEY: ${{ secrets.CYCLETRACKER_SOURCE_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
@@ -36,14 +37,14 @@ jobs:
           trap 'rm -f "$key_path" "$known_hosts"' EXIT
           printf '%s\n' "$SOURCE_KEY" > "$key_path"
           unset SOURCE_KEY
-          curl --fail --silent --show-error https://api.github.com/meta \
+          gh api meta \
             | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
           export GIT_SSH_COMMAND="ssh -i $key_path -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
           git clone --depth 1 --single-branch --branch main \
             git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
 
           cd "$RUNNER_TEMP/cycletracker-source"
-          test "$(git rev-parse HEAD)" = "e12821ba94361c7e2efda2a34a5e9aef27e3321f"
+          test "$(git rev-parse HEAD)" = "01cc46dc561479dc43b338391bc44241b9fd6422"
       - name: Read submission status
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
