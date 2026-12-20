@@ -24,6 +24,7 @@ jobs:
         shell: bash
         env:
           SOURCE_KEY: ${{ secrets.CYCLETRACKER_SOURCE_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
@@ -36,15 +37,17 @@ jobs:
           trap 'rm -f "$key_path" "$known_hosts"' EXIT
           printf '%s\n' "$SOURCE_KEY" > "$key_path"
           unset SOURCE_KEY
-          curl --fail --silent --show-error https://api.github.com/meta \
+          gh api meta \
             | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
           export GIT_SSH_COMMAND="ssh -i $key_path -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
           git clone --depth 1 --single-branch --branch main \
             git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
 
           cd "$RUNNER_TEMP/cycletracker-source"
-          test "$(git rev-parse HEAD)" = "01cc46dc561479dc43b338391bc44241b9fd6422"
+          test "$(git rev-parse HEAD)" = "b67ddbfffa34f47b20ead3557eba72f6700b9aa6"
 
+      - name: Run CycleCore tests
+        run: swift test --package-path "$RUNNER_TEMP/cycletracker-source/CycleCore" -Xswiftc -warnings-as-errors
       - name: Sign, upload and verify TestFlight processing
         shell: bash
         env:
