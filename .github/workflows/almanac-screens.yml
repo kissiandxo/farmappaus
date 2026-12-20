@@ -1,0 +1,56 @@
+name: Almanac screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: almanac-shots
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'kissiandxo/farmappaus' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      CYCLE_TEAM_ID: ${{ vars.IRL_TEAM_ID }}
+      ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+    steps:
+      - name: Check out the private CycleTracker source
+        shell: bash
+        env:
+          SOURCE_KEY: ${{ secrets.CYCLETRACKER_SOURCE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$SOURCE_KEY" ]]; then
+            echo 'Missing Farm Direct Actions secret CYCLETRACKER_SOURCE_SSH_KEY.' >&2
+            exit 1
+          fi
+          key_path="$RUNNER_TEMP/cycletracker_source_key"
+          known_hosts="$RUNNER_TEMP/cycletracker_known_hosts"
+          trap 'rm -f "$key_path" "$known_hosts"' EXIT
+          printf '%s\n' "$SOURCE_KEY" > "$key_path"
+          unset SOURCE_KEY
+          curl --fail --silent --show-error https://api.github.com/meta \
+            | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key_path -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
+          git clone --depth 1 --single-branch --branch release/store-assets \
+            git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
+
+          cd "$RUNNER_TEMP/cycletracker-source"
+          test "$(git rev-parse HEAD)" = "f84f8d9d9a99cab733c8e540a792b26a8bdd45ae"
+
+      - name: Capture sample journal
+        run: |
+          cd "$RUNNER_TEMP/cycletracker-source"
+          bash scripts/capture-store.sh > "$RUNNER_TEMP/capture.log" 2>&1 || { grep -E 'error:|Error|failed' "$RUNNER_TEMP/capture.log" | cut -c1-200 | tail -10; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: almanac-screens
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 1
