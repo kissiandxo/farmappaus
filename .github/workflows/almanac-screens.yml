@@ -15,15 +15,12 @@ jobs:
     if: github.repository == 'kissiandxo/farmappaus' && github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 120
-    env:
-      CYCLE_TEAM_ID: ${{ vars.IRL_TEAM_ID }}
-      ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
     steps:
       - name: Check out the private CycleTracker source
         shell: bash
         env:
           SOURCE_KEY: ${{ secrets.CYCLETRACKER_SOURCE_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
@@ -36,7 +33,7 @@ jobs:
           trap 'rm -f "$key_path" "$known_hosts"' EXIT
           printf '%s\n' "$SOURCE_KEY" > "$key_path"
           unset SOURCE_KEY
-          curl --fail --silent --show-error https://api.github.com/meta \
+          gh api meta \
             | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
           export GIT_SSH_COMMAND="ssh -i $key_path -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
           git clone --depth 1 --single-branch --branch release/store-assets \
