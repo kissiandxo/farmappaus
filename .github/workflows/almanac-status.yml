@@ -1,0 +1,58 @@
+name: Almanac Store status
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: almanac-status
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'kissiandxo/farmappaus' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CYCLE_TEAM_ID: ${{ vars.IRL_TEAM_ID }}
+      ASC_KEY_ID: ${{ vars.IRL_ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.IRL_ASC_ISSUER_ID }}
+    steps:
+      - name: Check out the private CycleTracker source
+        shell: bash
+        env:
+          SOURCE_KEY: ${{ secrets.CYCLETRACKER_SOURCE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$SOURCE_KEY" ]]; then
+            echo 'Missing Farm Direct Actions secret CYCLETRACKER_SOURCE_SSH_KEY.' >&2
+            exit 1
+          fi
+          key_path="$RUNNER_TEMP/cycletracker_source_key"
+          known_hosts="$RUNNER_TEMP/cycletracker_known_hosts"
+          trap 'rm -f "$key_path" "$known_hosts"' EXIT
+          printf '%s\n' "$SOURCE_KEY" > "$key_path"
+          unset SOURCE_KEY
+          curl --fail --silent --show-error https://api.github.com/meta \
+            | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key_path -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
+          git clone --depth 1 --single-branch --branch main \
+            git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
+
+          cd "$RUNNER_TEMP/cycletracker-source"
+          test "$(git rev-parse HEAD)" = "e12821ba94361c7e2efda2a34a5e9aef27e3321f"
+      - name: Read submission status
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -eu
+          umask 077
+          export ASC_KEY_PATH="$RUNNER_TEMP/store.p8"
+          trap 'rm -f "$ASC_KEY_PATH"' EXIT
+          printf '%s' "$ASC_KEY_P8" > "$ASC_KEY_PATH"
+          unset ASC_KEY_P8
+          cd "$RUNNER_TEMP/cycletracker-source"
+          node scripts/store-status.mjs
