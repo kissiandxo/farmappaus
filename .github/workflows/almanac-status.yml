@@ -44,7 +44,7 @@ jobs:
             git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
 
           cd "$RUNNER_TEMP/cycletracker-source"
-          test "$(git rev-parse HEAD)" = "01cc46dc561479dc43b338391bc44241b9fd6422"
+          test "$(git rev-parse HEAD)" = "557119420b25c9e50b165b6a37e111eb5b61daa9"
       - name: Read submission status
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
