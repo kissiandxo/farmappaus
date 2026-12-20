@@ -44,7 +44,7 @@ jobs:
             git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
 
           cd "$RUNNER_TEMP/cycletracker-source"
-          test "$(git rev-parse HEAD)" = "34d05e31b3ca13f60f216e8b0ca9e0c740f68ddd"
+          test "$(git rev-parse HEAD)" = "f4856995c4f689775e37c6576b32729764f890a4"
       - name: Update draft and verify
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -57,6 +57,6 @@ jobs:
           unset ASC_KEY_P8
           cd "$RUNNER_TEMP/cycletracker-source"
           result=0
-          node scripts/store-draft.mjs  || result=$?
+          node scripts/store-draft.mjs --screens || result=$?
           node scripts/store-status.mjs
           exit "$result"
