@@ -40,7 +40,7 @@ jobs:
             git@github.com:kissiandxo/peroid-tracker.git "$RUNNER_TEMP/cycletracker-source"
 
           cd "$RUNNER_TEMP/cycletracker-source"
-          test "$(git rev-parse HEAD)" = "f84f8d9d9a99cab733c8e540a792b26a8bdd45ae"
+          test "$(git rev-parse HEAD)" = "66c0a25bbe3c77e5176b3fa910f71797c3128fcb"
 
       - name: Capture sample journal
         run: |
