@@ -1,0 +1,64 @@
+# Builds the iOS app on a GitHub macOS runner and uploads it to TestFlight.
+# Used by .github/workflows/testflight.yml. No Mac or Expo account needed.
+default_platform(:ios)
+
+platform :ios do
+  lane :beta do
+    setup_ci # temporary keychain on the CI machine
+
+    key = ENV.fetch("ASC_KEY_P8")
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: key,
+      # Accept the .p8 text as-is, or base64 of it.
+      is_key_content_base64: !key.include?("BEGIN PRIVATE KEY")
+    )
+
+    # Signing reuses the team's ONE shared Apple Distribution certificate and the existing
+    # App Store profile. This lane must NEVER create or revoke a certificate: doing that on
+    # every run revoked the shared certificate repeatedly and broke signing for every app.
+    # The certificate (.p12, base64) and its password come from repository secrets.
+    p12 = ENV["DIST_CERT_P12"].to_s
+    UI.user_error!("Set the DIST_CERT_P12 and DIST_CERT_PASSWORD secrets to the shared Apple Distribution certificate. This lane will not create one.") if p12.empty?
+    p12_path = File.expand_path("~/dist_cert.p12")
+    File.binwrite(p12_path, Base64.decode64(p12))
+    begin
+      import_certificate(
+        certificate_path: p12_path,
+        certificate_password: ENV.fetch("DIST_CERT_PASSWORD", ""),
+        keychain_name: "fastlane_tmp_keychain",
+        keychain_password: ""
+      )
+    ensure
+      File.delete(p12_path) if File.exist?(p12_path)
+    end
+
+    begin
+      # readonly: download the existing profile only; never create, repair or regenerate.
+      get_provisioning_profile(api_key: api_key, app_identifier: "au.farmdirect.app", readonly: true)
+      profile = lane_context[SharedValues::SIGH_NAME]
+
+      update_code_signing_settings(
+        path: "ios/FarmDirect.xcodeproj",
+        use_automatic_signing: false,
+        team_id: "JAFHQKKHVK",
+        code_sign_identity: "Apple Distribution",
+        profile_name: profile,
+        bundle_identifier: "au.farmdirect.app",
+        targets: ["FarmDirect"]
+      )
+
+      increment_build_number(xcodeproj: "ios/FarmDirect.xcodeproj", build_number: ENV.fetch("BUILD_NUMBER"))
+
+      build_app(
+        workspace: "ios/FarmDirect.xcworkspace",
+        scheme: "FarmDirect",
+        export_method: "app-store",
+        export_options: { provisioningProfiles: { "au.farmdirect.app" => profile } }
+      )
+
+      upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
+    end
+  end
+end
