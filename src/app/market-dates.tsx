@@ -32,7 +32,7 @@ export default function MarketDatesScreen() {
           const day = new Date(date + 'T12:00:00Z');
           const event = calendar.specials?.[date];
           const locality = farm.locality + ', ' + farm.state;
-          const hours = marketTimeLabel(calendar);
+          const hours = marketTimeLabel(calendar, date);
           return (
             <Pressable key={farm.id} accessibilityRole="button"
               accessibilityLabel={[farm.name, locality, event, publishedDateLabel(date), hours].filter(Boolean).join('. ')}

@@ -1,4 +1,4 @@
-import { MARKET_CALENDARS, type MarketCalendar } from '../data/marketCalendars';
+import { MARKET_CALENDARS, SATURDAY_BREAKS, type MarketCalendar } from '../data/marketCalendars';
 import { formatMinutes, formatRanges, openStatus, parseMinutes, type OpenStatus } from './hours';
 import type { Farm } from './types';
 
@@ -17,33 +17,78 @@ function localClock(now: Date, timeZone: string) {
   return { date: `${value.year}-${value.month}-${value.day}`, time: `${value.hour}:${value.minute}` };
 }
 
+function sessionHours(calendar: MarketCalendar, date?: string) {
+  return (date ? calendar.hoursByDate?.[date] : undefined) ?? ([calendar.opens, calendar.closes] as const);
+}
+
+function sessionRemaining(calendar: MarketCalendar, date: string, local: ReturnType<typeof localClock>) {
+  return !calendar.cancelled?.includes(date) &&
+    (date > local.date || (date === local.date && local.time < sessionHours(calendar, date)[1]));
+}
+
 export function nextMarketDate(calendar: MarketCalendar, now: Date, zone: string): string | undefined {
   const local = localClock(now, zone);
-  return calendar.dates.find(date => date > local.date || (date === local.date && local.time < calendar.closes));
+  return calendar.dates.find(date => sessionRemaining(calendar, date, local));
 }
+
+const dateFormatter = new Intl.DateTimeFormat('en-AU', {
+  timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+});
 
 export function publishedDateLabel(date: string): string {
-  return new Intl.DateTimeFormat('en-AU', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-    .format(new Date(date + 'T12:00:00Z'));
+  return dateFormatter.format(new Date(date + 'T12:00:00Z'));
 }
 
-export function marketTimeLabel(calendar: MarketCalendar): string {
-  return formatRanges([[calendar.opens, calendar.closes]]);
+export function marketTimeLabel(calendar: MarketCalendar, date?: string): string {
+  return formatRanges([sessionHours(calendar, date)]);
 }
 
-export function placeOpenStatus(farm: Pick<Farm, 'id' | 'hours'>, now: Date, zone: string): OpenStatus {
+type Market = Pick<Farm, 'id' | 'hours'>;
+
+/** Before a cancelled Saturday, suppress stale weekly promises as well as the open badge. */
+function saturdayBreak(farm: Market, now: Date, zone: string): OpenStatus | undefined {
+  const pause = SATURDAY_BREAKS[farm.id];
+  if (!pause || farm.hours.kind !== 'weekly') return;
+  const local = localClock(now, zone);
+  const day = new Date(local.date + 'T12:00:00Z');
+  const todayCancelled = pause.dates.includes(local.date);
+  // After a regular Saturday ends, the weekly label already points to the next one.
+  const finished = day.getUTCDay() === 6 && !todayCancelled &&
+    farm.hours.days.sat?.every(([, end]) => local.time >= end);
+  day.setUTCDate(day.getUTCDate() + (finished ? 7 : 6 - day.getUTCDay()));
+  const saturday = day.toISOString().slice(0, 10);
+  if (!pause.dates.includes(saturday)) return;
+  const when = todayCancelled ? 'today' : publishedDateLabel(saturday);
+  const start = farm.hours.days.sat?.[0]?.[0];
+  const time = start ? ' at ' + formatMinutes(parseMinutes(start)) : '';
+  const next = pause.resumes ? ' · returns ' + publishedDateLabel(pause.resumes) + time : '';
+  return { kind: 'closed', isOpen: false, weeklySessionCancelled: true, label: 'No market ' + when + next };
+}
+
+export function placeOpenStatus(farm: Market, now: Date, zone: string): OpenStatus {
   const calendar = MARKET_CALENDARS[farm.id];
-  if (calendar) {
-    const local = localClock(now, zone);
-    if (calendar.dates.includes(local.date)) {
-      if (local.time < calendar.opens) return {
-        kind: 'closed', isOpen: false, opensToday: true, label: `Opens today ${formatMinutes(parseMinutes(calendar.opens))}`,
-      };
-      if (local.time < calendar.closes) return {
-        kind: 'open', isOpen: true, label: `Open now · closes ${formatMinutes(parseMinutes(calendar.closes))}`,
-      };
-      return { kind: 'closed', isOpen: false, label: 'Closed for today' };
-    }
+  if (!calendar) return saturdayBreak(farm, now, zone) ?? openStatus(farm.hours, zone, now);
+
+  const local = localClock(now, zone);
+  const cancelled = calendar.cancelled?.includes(local.date);
+  if (!cancelled && calendar.dates.includes(local.date)) {
+    const [opens, closes] = sessionHours(calendar, local.date);
+    if (local.time < opens) return {
+      kind: 'closed', isOpen: false, opensToday: true, label: `Opens today ${formatMinutes(parseMinutes(opens))}`,
+    };
+    if (local.time < closes) return {
+      kind: 'open', isOpen: true, label: `Open now · closes ${formatMinutes(parseMinutes(closes))}`,
+    };
+    return { kind: 'closed', isOpen: false, label: 'Closed for today' };
+  }
+  if (calendar.publishedOnly || cancelled) {
+    const next = calendar.dates.find(date => sessionRemaining(calendar, date, local));
+    const label = next ? 'Next published market ' + publishedDateLabel(next) : 'Check next market date';
+    return {
+      kind: cancelled || next ? 'closed' : 'unconfirmed',
+      isOpen: false,
+      label: cancelled ? 'No market today · ' + label : label,
+    };
   }
   return openStatus(farm.hours, zone, now);
 }
@@ -59,7 +104,10 @@ export function publishedWeekend(calendar: MarketCalendar, now: Date, zone: stri
   const start = day.toISOString().slice(0, 10);
   if (dayOfWeek !== 0) day.setUTCDate(day.getUTCDate() + 1);
   const end = day.toISOString().slice(0, 10);
-  const dates = calendar.dates.filter(date => date >= start && date <= end && (date !== local.date || local.time < calendar.closes));
+  const dates = calendar.dates.filter(date => date >= start && date <= end && sessionRemaining(calendar, date, local));
   if (!dates.length) return null;
-  return dates.map(date => `${new Date(date + 'T12:00:00Z').getUTCDay() === 6 ? 'Sat' : 'Sun'} ${marketTimeLabel(calendar)}`).join(' · ');
+  return dates.map(date => {
+    const weekday = new Date(date + 'T12:00:00Z').getUTCDay() === 6 ? 'Sat' : 'Sun';
+    return weekday + ' ' + marketTimeLabel(calendar, date);
+  }).join(' · ');
 }

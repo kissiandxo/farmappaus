@@ -30,11 +30,13 @@ export function timezoneForState(state: StateCode): string {
 
 export interface OpenStatus {
   isOpen: boolean;
-  kind: 'open' | 'closed' | 'always' | 'appointment' | 'irregular';
+  kind: 'open' | 'closed' | 'always' | 'appointment' | 'irregular' | 'unconfirmed';
   /** Plain-English summary, e.g. "Open now · closes 4:00 pm" or "Opens today 8:00 am". */
   label: string;
   /** True when the place is closed now but opens later today (the Explore card colours this). */
   opensToday?: boolean;
+  /** A dated cancellation supersedes the recurring timetable and its weekend listing. */
+  weeklySessionCancelled?: true;
 }
 
 type LocalTime = Readonly<{ day: DayKey; minutes: number }>;

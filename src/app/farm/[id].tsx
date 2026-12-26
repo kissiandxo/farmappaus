@@ -310,11 +310,13 @@ export default function FarmProfileScreen() {
 
       {calendar && <Section header="Next published market">
         <Row title={marketDate ? publishedDateLabel(marketDate) : 'Check the next market date'}
-          subtitle={[marketDate && calendar.specials?.[marketDate], marketDate && marketTimeLabel(calendar), calendar.publisher].filter(Boolean).join(' · ')}
+          subtitle={[marketDate && calendar.specials?.[marketDate], marketDate && marketTimeLabel(calendar, marketDate), calendar.publisher].filter(Boolean).join(' · ')}
           icon="calendar" accessibilityHint="Opens the published calendar" onPress={() => openLink(calendar.source)} />
       </Section>}
 
-      <HoursSection hours={farm.hours} locality={farm.locality} today={today} />
+      {!calendar?.publishedOnly && !status.weeklySessionCancelled && (
+        <HoursSection hours={farm.hours} locality={farm.locality} today={today} />
+      )}
 
       <Section header={tel ? 'Address and phone' : 'Address'}>
         <CopyableRow

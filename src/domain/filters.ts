@@ -115,6 +115,7 @@ export function searchFarms(
     if (when === 'now' && !status.isOpen) continue;
 
     if (when === 'weekend') {
+      if (status.weeklySessionCancelled) continue;
       const calendar = MARKET_CALENDARS[farm.id];
       const weekend = calendar ? publishedWeekend(calendar, now, timeZone) : weekendSummary(farm.hours, timeZone, now);
       if (weekend === null) continue;
