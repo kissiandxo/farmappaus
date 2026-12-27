@@ -40,3 +40,15 @@ export function parseStoredIds(raw: string | null): string[] | null {
   }
   return null;
 }
+
+/** Only a missing key is an empty list. Failed reads must keep the write gate closed. */
+export async function readSavedIds(
+  read: () => Promise<string | null>,
+  initialIds: readonly string[] = [],
+): Promise<string[]> {
+  const raw = await read();
+  if (raw === null) return [...initialIds];
+  const ids = parseStoredIds(raw);
+  if (ids === null) throw new Error('Saved places could not be decoded');
+  return ids;
+}

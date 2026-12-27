@@ -68,7 +68,7 @@ const SavedItem = memo(function SavedItem({ result, onOpen, onRemove, showUnclai
 
 export default function SavedScreen() {
   const { farms, location, isDefaultLocation, dataStatus, now } = useSearch();
-  const { ids, toggleFavourite, hydrated } = useFavourites();
+  const { ids, toggleFavourite, hydrated, storageIssue, retryStorage } = useFavourites();
 
   const [weekend, setWeekend] = useState(false);
   const savedFarms = useMemo(() => farms.filter(farm => ids.includes(farm.id)), [farms, ids]);
@@ -111,7 +111,18 @@ export default function SavedScreen() {
       ItemSeparatorComponent={ItemSeparator}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.list}
-      ListHeaderComponent={savedFarms.length > 0 ? (
+      ListHeaderComponent={<>
+        {storageIssue && (
+          <View style={styles.header}>
+            <Text accessibilityRole="alert" style={styles.notice}>
+              {storageIssue === 'read'
+                ? 'Couldn’t load saved places. New changes are temporary until you retry.'
+                : 'Couldn’t save changes to this phone. Try again before closing the app.'}
+            </Text>
+            <Button label="Try again" onPress={retryStorage} />
+          </View>
+        )}
+        {savedFarms.length > 0 && (
         <View style={styles.header}>
           <View style={styles.segments}>
             {(['All saved', 'This weekend'] as const).map((label, index) => {
@@ -133,7 +144,8 @@ export default function SavedScreen() {
                 .catch(() => Alert.alert('Couldn’t open sharing', 'Try sharing these stops again.'))} />}
           </View>
         </View>
-      ) : undefined}
+      )}
+      </>}
       ListEmptyComponent={
         // Until the saved list has been read from the phone, show nothing rather than a misleading empty state.
         hydrated && weekend && savedFarms.length > 0 ? (
@@ -159,6 +171,7 @@ const styles = StyleSheet.create({
   list: { paddingHorizontal: space.lg, paddingBottom: space.xl * 2, paddingTop: space.xs, flexGrow: 1 },
   gap: { height: space.md },
   header: { gap: space.sm, paddingBottom: space.sm },
+  notice: { ...type.subheadline, color: colors.label },
   segments: { flexDirection: 'row', alignItems: 'stretch', borderRadius: radius.group, padding: 3, backgroundColor: colors.fill },
   segment: { flex: 1, minHeight: MIN_TAP, alignItems: 'center', justifyContent: 'center', padding: space.xs, borderRadius: radius.control },
   active: { backgroundColor: colors.cell },

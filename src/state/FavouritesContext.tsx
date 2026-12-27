@@ -13,7 +13,7 @@ import {
 import { SCREENSHOT_MODE, SCREENSHOT_SAVED_IDS } from '../config';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
-import { mergeHydrated, parseStoredIds, toggleId, type PendingFavouriteOp } from './favouritesStore';
+import { mergeHydrated, readSavedIds, toggleId, type PendingFavouriteOp } from './favouritesStore';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,6 +27,8 @@ interface FavouritesState {
   setAll: (ids: string[]) => void;
   /** False until the list saved on this phone has been read. Saves made before then are kept and merged. */
   hydrated: boolean;
+  storageIssue: 'read' | 'write' | null;
+  retryStorage: () => void;
 }
 
 const FavouritesContext = createContext<FavouritesState | null>(null);
@@ -34,6 +36,13 @@ const FavouritesContext = createContext<FavouritesState | null>(null);
 export function FavouritesProvider({ children }: { children: ReactNode }) {
   const [ids, setIds] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const [storageIssue, setStorageIssue] = useState<FavouritesState['storageIssue']>(null);
+  const [attempt, setAttempt] = useState(0);
+  const writes = useRef(Promise.resolve());
+  const retryStorage = useCallback(() => {
+    setStorageIssue(null);
+    setAttempt((number) => number + 1);
+  }, []);
   /** The latest list, updated synchronously so quick repeated taps never act on a stale copy. */
   const idsRef = useRef<string[]>([]);
   /** Saves and unsaves made before storage was read; replayed on top of the stored list. */
@@ -46,27 +55,35 @@ export function FavouritesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    let stored: string[] = [];
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
-        const parsed = parseStoredIds(raw);
-        if (parsed) stored = parsed;
-        else if (!raw && SCREENSHOT_MODE) stored = [...SCREENSHOT_SAVED_IDS];
-      })
-      .catch(() => {})
-      .finally(() => {
+    if (hydratedRef.current) return;
+    let cancelled = false;
+    readSavedIds(() => AsyncStorage.getItem(STORAGE_KEY), SCREENSHOT_MODE ? SCREENSHOT_SAVED_IDS : [])
+      .then((stored) => {
+        if (cancelled) return;
         commit(mergeHydrated(stored, pendingRef.current));
         pendingRef.current = [];
         hydratedRef.current = true;
         setHydrated(true);
+      })
+      .catch(() => {
+        if (!cancelled) setStorageIssue('read');
       });
-  }, [commit]);
+    return () => { cancelled = true; };
+  }, [attempt, commit]);
 
   // Write to storage only once the stored list has been read, so an early save never overwrites it.
   useEffect(() => {
     if (!hydrated) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(ids)).catch(() => {});
-  }, [ids, hydrated]);
+    let cancelled = false;
+    // Serialise writes so an earlier snapshot cannot finish after a later one.
+    writes.current = writes.current
+      .then(() => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(ids)))
+      .then(
+        () => { if (!cancelled) setStorageIssue(null); },
+        () => { if (!cancelled) setStorageIssue('write'); },
+      );
+    return () => { cancelled = true; };
+  }, [attempt, ids, hydrated]);
 
   // When signed in, favourites follow the account: merge this phone's list with the account's.
   // Waits for the phone's list so the merge never starts from an empty list.
@@ -117,8 +134,10 @@ export function FavouritesProvider({ children }: { children: ReactNode }) {
       toggleFavourite,
       setAll,
       hydrated,
+      storageIssue,
+      retryStorage,
     }),
-    [ids, toggleFavourite, setAll, hydrated],
+    [ids, toggleFavourite, setAll, hydrated, storageIssue, retryStorage],
   );
 
   return <FavouritesContext.Provider value={value}>{children}</FavouritesContext.Provider>;

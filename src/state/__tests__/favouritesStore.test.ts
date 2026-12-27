@@ -1,4 +1,25 @@
-import { mergeHydrated, parseStoredIds, toggleId } from '../favouritesStore';
+import { mergeHydrated, parseStoredIds, readSavedIds, toggleId } from '../favouritesStore';
+
+describe('readSavedIds', () => {
+  it('uses defaults only for a missing key', async () => {
+    expect(await readSavedIds(async () => null)).toEqual([]);
+    expect(await readSavedIds(async () => null, ['demo'])).toEqual(['demo']);
+    expect(await readSavedIds(async () => '[]', ['demo'])).toEqual([]);
+  });
+
+  it('rejects malformed storage instead of handing the writer an empty list', async () => {
+    for (const value of ['', '{', 'null', '[1]', '{}']) {
+      await expect(readSavedIds(async () => value)).rejects.toThrow();
+    }
+  });
+
+  it('preserves pending edits across a failed read and a retry', async () => {
+    const pending = [{ id: 'new', op: 'add' }, { id: 'old', op: 'remove' }] as const;
+    await expect(readSavedIds(async () => { throw new Error('Unavailable'); })).rejects.toThrow('Unavailable');
+    const stored = await readSavedIds(async () => '["old","kept","kept"]');
+    expect(mergeHydrated(stored, [...pending])).toEqual(['kept', 'new']);
+  });
+});
 
 describe('toggleId', () => {
   it('adds a missing id at the end', () => {
